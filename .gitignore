@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+dist/
+.vs/
+*.user
+# Pictures for the animals on the ice, brought in from elsewhere: built into local copies only.
+src/GlassDock/Sprites/
+src/GlassDock/Textures/
+src/GlassDock/Dave/
+# Language packs (the UI in other languages than English): built into local copies only.
+src/GlassDock/Languages/

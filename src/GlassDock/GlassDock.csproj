@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>GlassDock</RootNamespace>
+    <AssemblyName>GlassDock</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>0.3.0</Version>
+    <Product>GlassDock</Product>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Graphics\Shaders\*.hlsl" LogicalName="Shaders.%(Filename)%(Extension)" />
+    <!-- Pictures for the animals on the ice, when present (not part of the public source; see Shell/SpriteSet.cs). -->
+    <EmbeddedResource Include="Sprites\**\*.png" LogicalName="Sprites/%(RecursiveDir)%(Filename)%(Extension)" />
+    <!-- Photos for the scenes, when present (not part of the public source either; see Shell/BuiltInPictures.cs). -->
+    <EmbeddedResource Include="Textures\*.*" LogicalName="Textures/%(Filename)%(Extension)" />
+    <!-- The user's own DAVE THE DIVER art for the sea behind the Dock (private use only: never in the public
+         source; -p:IncludeDave=false leaves it out of a build; see Shell/DaveDive.cs). -->
+    <!-- Language packs (Languages/zh-CN.txt), when present: not part of the public source either; see Shell/Strings.cs. -->
+    <EmbeddedResource Include="Languages\*.txt" LogicalName="Languages/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Dave\**\*.*" LogicalName="Dave/%(RecursiveDir)%(Filename)%(Extension)" Condition="'$(IncludeDave)' != 'false'" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct2D1" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
+  </ItemGroup>
+
+</Project>

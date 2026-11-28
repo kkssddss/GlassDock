@@ -1,0 +1,407 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Win32;
+
+namespace GlassDock.Core;
+
+/// <summary>Everything the user can set, stored as %APPDATA%\GlassDock\config.json and edited in the Settings window.</summary>
+public sealed class AppConfig
+{
+    public const int CurrentVersion = 7;
+    public int Version { get; set; }
+
+    /// <summary>Hide the Windows taskbar while GlassDock runs (it comes back on exit, even after a crash).</summary>
+    public bool HideTaskbar { get; set; } = true;
+
+    /// <summary>
+    /// Learn the tray icons the way the taskbar does (see Apps.TrayHost), so the tray's clicks
+    /// and right-clicks are the programs' own. Off: they are GlassDock's best guesses.
+    /// </summary>
+    public bool TrayHost { get; set; } = true;
+
+    /// <summary>The UI's language: "auto" (the Windows display language), "zh" or "en". Other languages than English need their pack built in.</summary>
+    public string Language { get; set; } = "auto";
+
+    public AppearanceSettings Appearance { get; set; } = new();
+    public DockSettings Dock { get; set; } = new();
+    public DesktopSettings Desktop { get; set; } = new();
+    public WeatherSettings Weather { get; set; } = new();
+
+    /// <summary>World clock rows; "Local" is this PC's own time zone.</summary>
+    public List<WorldClockCity> WorldClocks { get; set; } = [];
+
+    /// <summary>iCalendar (.ics) links, e.g. Google Calendar's "Secret address in iCal format".</summary>
+    public List<string> CalendarUrls { get; set; } = [];
+
+    /// <summary>Extra Dock icons after the taskbar apps; an item with actions runs them in order when clicked.</summary>
+    public List<DockExtra> DockExtras { get; set; } = [];
+
+    /// <summary>A Dock extra name not used yet ("Notepad", "Notepad 2", …); names identify extras.</summary>
+    public string UniqueExtraName(string name)
+    {
+        string unique = name;
+        for (int n = 2; DockExtras.Any(e => e.Name.Equals(unique, StringComparison.OrdinalIgnoreCase)); n++) unique = $"{name} {n}";
+        return unique;
+    }
+
+    public DisplayColor Color { get; set; } = new();
+    public DisplayLook Look { get; set; } = new();
+}
+
+/// <summary>
+/// The Mac's display options besides brightness, with a Mac's defaults: True Tone on,
+/// Night Shift off. Both run on Windows Night light (see SystemInfo.NightLight).
+/// </summary>
+public sealed class DisplayLook
+{
+    public bool TrueTone { get; set; } = true;
+    public bool NightShift { get; set; }
+    /// <summary>True Tone's white in Kelvin (6500 = neutral). A desktop has no light sensor, so it's fixed.</summary>
+    public int TrueToneKelvin { get; set; } = 5700;
+    public int NightShiftKelvin { get; set; } = 4000;
+}
+
+public sealed class AppearanceSettings
+{
+    /// <summary>Overall size of the top bar, Dock and panels (1 = 100%).</summary>
+    public float Scale { get; set; } = 1;
+    /// <summary>0 = frosted, 1 = crystal clear.</summary>
+    public float Clarity { get; set; } = 0.85f;
+    /// <summary>Strength of the rim reflections and sheen (1 = subtle, 2 = very shiny).</summary>
+    public float Reflection { get; set; } = 1.5f;
+    public bool Clock24h { get; set; } = true;
+    public bool ShowStats { get; set; } = true;
+    /// <summary>How dark the top bar's glass is (0 = clear, 1 = dark), so it doesn't glare on bright wallpapers.</summary>
+    public float BarTint { get; set; } = 0.45f;
+    /// <summary>The Dynamic Island (off by default: it was more show than use).</summary>
+    public bool Island { get; set; }
+    /// <summary>Keep the Dynamic Island visible (a small glass ball) even when nothing is going on.</summary>
+    public bool IslandAlways { get; set; } = true;
+    /// <summary>Where the island was dragged to, relative to its home at the top center (pixels at 100%).</summary>
+    public float IslandX { get; set; }
+    /// <summary>The status block (CPU / GPU, time, Control Center): "dock" (in the Dock, beside the tray) or "free" (on its own, dragged anywhere).</summary>
+    public string StatusPlace { get; set; } = "dock";
+
+    /// <summary>The time in the Dock: "ring" (the numbers in a ring, like a watch) or "digital" (numbers only).</summary>
+    public string ClockFace { get; set; } = "ring";
+    /// <summary>Where the status block was dragged to, from its home at the top right (pixels at 100%).</summary>
+    public float StatusX { get; set; }
+    public float StatusY { get; set; }
+    public float IslandY { get; set; }
+}
+
+public sealed class DockSettings
+{
+    public float IconSize { get; set; } = 56;
+    /// <summary>Size of the icon under the pointer (1 = no magnification, 1.6 = like macOS).</summary>
+    public float Magnify { get; set; } = 1.15f;
+    /// <summary>How many icon widths around the pointer grow too.</summary>
+    public float MagnifyRange { get; set; } = 2.5f;
+    public float Gap { get; set; } = 10;
+    public float BottomMargin { get; set; } = 12;
+    /// <summary>How far the Dock's middle is from the screen's middle, sideways (pixels at 100%; dragging the Dock sets it).</summary>
+    public float OffsetX { get; set; }
+    /// <summary>The Dock's width at least (pixels at 100%; 0 = just round its icons, which is also the least it can be).</summary>
+    public float Width { get; set; }
+    /// <summary>The Dock's height at least (pixels at 100%; 0 = just round its icons, which is also the least it can be).</summary>
+    public float Height { get; set; }
+    public bool Labels { get; set; } = true;
+    public bool SystemIcons { get; set; } = true;
+    /// <summary>Taskbar-pinned apps (exe paths) removed from the Dock; they still show while running.</summary>
+    public List<string> Hidden { get; set; } = [];
+    /// <summary>"glass", "ice" (a slab of ice under the icons and/or a band of it round the Dock, with animals on it) or "aquarium" (a fish tank behind the Dock); the glass slab, the line and the animals are switches of their own.</summary>
+    public string Style { get; set; } = "glass";
+    /// <summary>Ice: how far the band of ice stays from the Dock (pixels at 100%), so the animals walk clear of the icons.</summary>
+    public float IceGap { get; set; } = 22;
+    /// <summary>The animals on the Dock (on the ice, the line, or the slab's top edge): "all", "king", "penguin", "yeti", "bigyeti" or "none".</summary>
+    public string Critter { get; set; } = "all";
+    /// <summary>What the animals do: "mix" (walk, slip, slide, now and then dance), "walk", "roll" (curl up and slide about) or "dance".</summary>
+    public string CritterAction { get; set; } = "mix";
+    /// <summary>How big the animals are, in percent (100: the game's pictures one screen pixel per picture pixel at 100% scale).</summary>
+    public float CritterSize { get; set; } = 80;
+    /// <summary>How far the aquarium reaches up above the Dock, in pixels at 100%.</summary>
+    public float TankHeight { get; set; } = 46;
+    /// <summary>A picture of the user's own for the All apps icon (a full path), or null for the drawn one.</summary>
+    public string? AllAppsIcon { get; set; }
+    /// <summary>The Dock's background slab; off = icons float on their own.</summary>
+    public bool Background { get; set; } = true;
+    /// <summary>A line under the icons (a slab of ice in the ice style).</summary>
+    public bool Shelf { get; set; }
+    /// <summary>How far below the icons that line sits (pixels at 100%); the animals walk on it, clear of the icons.</summary>
+    public float ShelfGap { get; set; } = 30;
+    /// <summary>A line in the Dock and, right of it, the tray: one icon that opens the notification-area programs and the user's dropped items.</summary>
+    public bool TrayLine { get; set; } = true;
+    /// <summary>Tray programs (exe paths) the user took out of the tray.</summary>
+    public List<string> TrayHidden { get; set; } = [];
+    /// <summary>The order the tray's icons were dragged into (their paths; ones not in it come after, as they come).</summary>
+    public List<string> TrayOrder { get; set; } = [];
+    /// <summary>The order the user dragged the Dock's icons into (slot keys); icons not in it go last.</summary>
+    public List<string> Order { get; set; } = [];
+    /// <summary>Files, folders and programs dropped on the Dock; they go in the tray.</summary>
+    public List<string> RightItems { get; set; } = [];
+    /// <summary>Icons bounce when an app starts.</summary>
+    public bool Bounce { get; set; } = true;
+    /// <summary>The section at the Dock's right end with the one-click launchers (and a + to make one).</summary>
+    public bool LaunchSection { get; set; }
+    /// <summary>One-click launchers: each opens several apps at once.</summary>
+    public List<LaunchGroup> Launchers { get; set; } = [];
+}
+
+/// <summary>One icon that opens several apps at once (those already running are left alone).</summary>
+public sealed class LaunchGroup
+{
+    public string Name { get; set; } = "";
+    /// <summary>Programs, shortcuts or files to open, in order.</summary>
+    public List<string> Apps { get; set; } = [];
+    /// <summary>The user's own icon (a picture, an .ico or a program's icon); none = the apps' own icons.</summary>
+    public string? Icon { get; set; }
+}
+
+/// <summary>
+/// The desktop kept clean, like Fences: the desktop's files grouped into a few folders
+/// on the desktop (Windows' own icons hidden). Resting the pointer on a folder opens it
+/// as a tree: its files and folders in a row underneath, joined by thin square lines;
+/// resting on a folder there opens the next row, a few rows at most.
+/// </summary>
+public sealed class DesktopSettings
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>"dock" (a section of the Dock, the trees grow up from it) or "desktop" (a row of folders at the top left).</summary>
+    public string Place { get; set; } = "dock";
+    /// <summary>Hide Windows' own desktop icons while GlassDock runs (they come back when it quits).</summary>
+    public bool HideIcons { get; set; } = true;
+    /// <summary>Seconds the pointer rests on a folder before it opens and stays open.</summary>
+    public float HoverSeconds { get; set; } = 0.7f;
+    /// <summary>Rows of the opened tree shown at once; going deeper hides the top one.</summary>
+    public int Levels { get; set; } = 3;
+    /// <summary>Where the row of folders was dragged to, from its home at the top left (pixels at 100%).</summary>
+    public float X { get; set; }
+    public float Y { get; set; }
+    /// <summary>The folders, in order. A file goes in the first one listing its extension; "folder" takes folders, "*" the rest.</summary>
+    public List<DesktopGroup> Groups { get; set; } = DesktopGroup.Defaults();
+}
+
+public sealed class DesktopGroup
+{
+    public string Name { get; set; } = "";
+    public List<string> Extensions { get; set; } = [];
+
+    public static List<DesktopGroup> Defaults() =>
+    [
+        new() { Name = Shell.Strings.GroupApps, Extensions = [".lnk", ".url", ".exe", ".appref-ms", ".bat", ".cmd", ".msc"] },
+        new() { Name = Shell.Strings.GroupFolders, Extensions = ["folder"] },
+        new() { Name = Shell.Strings.GroupDocuments, Extensions = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".csv", ".ppt", ".pptx", ".txt", ".md", ".rtf", ".odt", ".ods", ".json", ".xml", ".log"] },
+        new() { Name = Shell.Strings.GroupPictures, Extensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".heic", ".svg", ".ico", ".tif", ".tiff", ".psd"] },
+        new() { Name = Shell.Strings.GroupMedia, Extensions = [".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".mp3", ".wav", ".flac", ".m4a", ".aac", ".ogg"] },
+        new() { Name = Shell.Strings.GroupArchives, Extensions = [".zip", ".rar", ".7z", ".tar", ".gz", ".iso"] },
+        new() { Name = Shell.Strings.GroupOther, Extensions = ["*"] },
+    ];
+}
+
+public sealed class WeatherSettings
+{
+    /// <summary>Use this PC's location (Windows location, or the network as a fallback) as the first city.</summary>
+    public bool Auto { get; set; } = true;
+    /// <summary>"F" or "C".</summary>
+    public string Unit { get; set; } = "F";
+    public List<Place> Cities { get; set; } = [];
+    public int Selected { get; set; }
+}
+
+public sealed record Place(string Name, double Latitude, double Longitude);
+
+public sealed record WorldClockCity(string NameZh, string NameEn, string Zone)
+{
+    public const string LocalZone = "Local";
+}
+
+public sealed class DockExtra
+{
+    public string Name { get; set; } = "";
+    public string? Path { get; set; }
+    public string? Args { get; set; }
+    public string? Icon { get; set; }
+    /// <summary>Process names (without .exe, separated by |) that count as this item running.</summary>
+    public string? Process { get; set; }
+    /// <summary>Old step-by-step chains (launch, wait, click…): only read once, to turn them into a LaunchGroup.</summary>
+    public List<LegacyStep>? Actions { get; set; }
+}
+
+/// <summary>What's kept of an old chain step: the programs it launched.</summary>
+public sealed class LegacyStep
+{
+    public string Do { get; set; } = "";
+    public string? Path { get; set; }
+}
+
+/// <summary>Display color, NVIDIA Control Panel style. Index 0 = all channels, 1..3 = red, green, blue.</summary>
+public sealed class DisplayColor
+{
+    public float[] Brightness { get; set; } = [50, 50, 50, 50];   // percent, 50 = unchanged
+    public float[] Contrast { get; set; } = [50, 50, 50, 50];     // percent, 50 = unchanged
+    public float[] Gamma { get; set; } = [1, 1, 1, 1];            // 0.3 .. 2.8, 1 = unchanged
+    public float Vibrance { get; set; } = 50;                     // percent, 50 = driver default
+    public float Hue { get; set; }                                // degrees
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Brightness.All(v => v == 50) && Contrast.All(v => v == 50) && Gamma.All(v => v == 1) && Vibrance == 50 && Hue == 0;
+
+    public void Reset()
+    {
+        Array.Fill(Brightness, 50f);
+        Array.Fill(Contrast, 50f);
+        Array.Fill(Gamma, 1f);
+        Vibrance = 50;
+        Hue = 0;
+    }
+}
+
+public sealed class ConfigStore
+{
+    public static string Dir => Log.Dir;
+    public static string FilePath => System.IO.Path.Combine(Dir, "config.json");
+    public AppConfig Config { get; private set; } = new();
+    /// <summary>There was no settings file yet: GlassDock's first start for this user.</summary>
+    public bool FirstRun { get; private set; }
+    /// <summary>Bumped on every save; the host watches it to apply changes.</summary>
+    public int Revision { get; private set; }
+    DateTime lastWrite;
+
+    static readonly JsonSerializerOptions Json = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,   // keep non-English text readable in the file
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    public void Load()
+    {
+        if (File.Exists(FilePath))
+        {
+            Config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath), Json) ?? new AppConfig();
+            lastWrite = File.GetLastWriteTimeUtc(FilePath);
+        }
+        else
+        {
+            Config = new AppConfig();
+            FirstRun = true;
+            MigrateFromV0();
+        }
+        if (Config.Version < 2)
+        {
+            // Version 2: world clock starts with this PC's own time zone.
+            Config.WorldClocks = Shell.Strings.DefaultWorldClocks();
+        }
+        if (Config.Version < 3)
+        {
+            // Version 3: folders open after under a second (1.5 s was the first default).
+            if (Config.Desktop.HoverSeconds == 1.5f) Config.Desktop.HoverSeconds = 0.7f;
+        }
+        if (Config.Version < 5)
+        {
+            // Version 5: the Dynamic Island was set aside (it can still be turned on in Settings).
+            Config.Appearance.Island = false;
+        }
+        if (Config.Version < 6)
+        {
+            // Version 6: the grass became ice, and the sheep and the chick made way for the
+            // penguins, the little yeti and Rocky (all of them, unless the hedgehog was picked).
+            if (Config.Dock.Style == "ranch") Config.Dock.Style = "ice";
+            if (Config.Dock.Critter is "sheep" or "chick") Config.Dock.Critter = "all";
+        }
+        if (Config.Version < 7)
+        {
+            // Version 7: the one-click launchers are hidden unless turned on (Settings, Behaviour).
+            Config.Dock.LaunchSection = false;
+        }
+        // Old step-by-step chains (launch, wait for a window, click a button…) became one-click
+        // launchers: the programs they launched, opened together.
+        foreach (var extra in Config.DockExtras.Where(e => e.Actions is { Count: > 0 }).ToList())
+        {
+            var apps = extra.Actions!.Where(a => a.Do == "launch" && !string.IsNullOrWhiteSpace(a.Path)).Select(a => a.Path!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            if (apps.Count > 0) Config.Dock.Launchers.Add(new LaunchGroup { Name = extra.Name, Apps = apps, Icon = extra.Icon });
+            Config.DockExtras.Remove(extra);
+        }
+        Config.Version = AppConfig.CurrentVersion;
+        Revision++;
+        Save();
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(Config, Json));
+            lastWrite = File.GetLastWriteTimeUtc(FilePath);
+            Revision++;
+        }
+        catch (Exception e) { Log.Write("config save: " + e.Message); }
+    }
+
+    /// <summary>True when someone edited config.json by hand since we last read or wrote it.</summary>
+    public bool ChangedOnDisk()
+    {
+        try { return File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) > lastWrite.AddMilliseconds(50); }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>GlassDock 0.x kept its icons in dock.json; items with action chains are carried over.</summary>
+    void MigrateFromV0()
+    {
+        string old = System.IO.Path.Combine(Dir, "dock.json");
+        if (!File.Exists(old)) return;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(old), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            if (!doc.RootElement.TryGetProperty("items", out var items)) return;
+            foreach (var item in items.EnumerateArray())
+            {
+                if (!item.TryGetProperty("actions", out var actions) || actions.GetArrayLength() == 0) continue;
+                Config.DockExtras.Add(new DockExtra
+                {
+                    Name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+                    Path = item.TryGetProperty("path", out var p) ? p.GetString() : null,
+                    Icon = item.TryGetProperty("icon", out var i) ? i.GetString() : null,
+                    Process = item.TryGetProperty("process", out var pr) ? pr.GetString() : null,
+                    Actions = JsonSerializer.Deserialize<List<LegacyStep>>(actions.GetRawText(), Json),
+                });
+            }
+            Log.Write($"migrated {Config.DockExtras.Count} custom item(s) from dock.json");
+        }
+        catch (Exception e) { Log.Write("migrate dock.json: " + e.Message); }
+    }
+}
+
+/// <summary>Start with Windows through the per-user Run key (no administrator rights needed).</summary>
+public static class Autostart
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string Name = "GlassDock";
+
+    public static bool PointsTo(string exe)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue(Name) is string value && value.Trim('"').Equals(exe, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool Enabled
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(Name) is string;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (value) key.SetValue(Name, $"\"{Environment.ProcessPath}\"");
+            else key.DeleteValue(Name, false);
+        }
+    }
+}
