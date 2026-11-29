@@ -31,7 +31,11 @@ public sealed class SettingsWindow : ShellPart
     sealed record SliderRow(string Label, string? Hint, float Min, float Max, Func<float> Get, Action<float> Set, Func<float, string> Format) : Row(Label, Hint);
     sealed record ToggleRow(string Label, string? Hint, Func<bool> Get, Action<bool> Set) : Row(Label, Hint);
     sealed record ChoiceRow(string Label, string? Hint, string[] Options, Func<int> Get, Action<int> Set) : Row(Label, Hint);
-    sealed record ButtonRow(string Label, string? Hint, string Button, Action Click) : Row(Label, Hint);
+    /// <summary>A button; <paramref name="Can"/>: whether it would do anything now (if not it's greyed out and does nothing).</summary>
+    sealed record ButtonRow(string Label, string? Hint, string Button, Action Click, Func<bool>? Can = null) : Row(Label, Hint)
+    {
+        public bool Enabled => Can?.Invoke() ?? true;
+    }
 
     Spring progress = new(0, 0.38f, 0.82f, 0.0005f);
     Section section;
@@ -39,6 +43,8 @@ public sealed class SettingsWindow : ShellPart
     float scroll;
     (int row, int sub) hover = (-1, 0);
     int dragRow = -1;
+    /// <summary>The button row held down (it's drawn pressed in until the mouse is let go).</summary>
+    int pressedRow = -1;
     bool hoverClose, moving;
     Vector2 moveStart;
     float saveTimer;
@@ -100,15 +106,7 @@ public sealed class SettingsWindow : ShellPart
     List<Row> Rows() => section switch
     {
         Section.Dock => DockRows(),
-        Section.Desktop =>
-        [
-            new ToggleRow(Strings.SetDesktopGroups, Strings.SetDesktopGroupsHint, () => C.Desktop.Enabled, v => C.Desktop.Enabled = v),
-            new ChoiceRow(Strings.SetFolderPlace, Strings.SetFolderPlaceHint, Strings.FolderPlaces, () => C.Desktop.Place == "desktop" ? 1 : 0, i => C.Desktop.Place = i == 1 ? "desktop" : "dock"),
-            new ToggleRow(Strings.SetHideIcons, Strings.SetHideIconsHint, () => C.Desktop.HideIcons, v => C.Desktop.HideIcons = v),
-            new SliderRow(Strings.SetHoverOpen, Strings.SetHoverOpenHint, 0.2f, 2, () => C.Desktop.HoverSeconds, v => C.Desktop.HoverSeconds = Snap(v, 0.1f), v => $"{v:0.0} s"),
-            new SliderRow(Strings.SetLevels, Strings.SetLevelsHint, 2, 5, () => C.Desktop.Levels, v => C.Desktop.Levels = (int)MathF.Round(v), v => $"{MathF.Round(v):0}"),
-            new ButtonRow(Strings.SetDesktopHome, Strings.SetDesktopHomeHint, Strings.DesktopToCorner, () => { C.Desktop.X = 0; C.Desktop.Y = 0; Changed(true); }),
-        ],
+        Section.Desktop => DesktopRows(),
         // The time and the figures beside it, and the weather in the time's panel.
         Section.Time =>
         [
@@ -122,6 +120,26 @@ public sealed class SettingsWindow : ShellPart
         ],
         _ => GeneralRows(),
     };
+
+    /// <summary>
+    /// The desktop's folders: where they are and how they open only while they're on; moving them back to
+    /// the top left only while they're on the desktop (not in the Dock), and only once they've been moved.
+    /// </summary>
+    List<Row> DesktopRows()
+    {
+        var d = C.Desktop;
+        var rows = new List<Row> { new ToggleRow(Strings.SetDesktopGroups, Strings.SetDesktopGroupsHint, () => d.Enabled, v => d.Enabled = v) };
+        if (d.Enabled)
+        {
+            rows.Add(new ChoiceRow(Strings.SetFolderPlace, Strings.SetFolderPlaceHint, Strings.FolderPlaces, () => d.Place == "desktop" ? 1 : 0, i => d.Place = i == 1 ? "desktop" : "dock"));
+            if (d.Place == "desktop")
+                rows.Add(new ButtonRow(Strings.SetDesktopHome, Strings.SetDesktopHomeHint, Strings.DesktopToCorner, () => { d.X = 0; d.Y = 0; Changed(true); }, () => d.X != 0 || d.Y != 0));
+            rows.Add(new SliderRow(Strings.SetHoverOpen, Strings.SetHoverOpenHint, 0.2f, 2, () => d.HoverSeconds, v => d.HoverSeconds = Snap(v, 0.1f), v => $"{v:0.0} s"));
+            rows.Add(new SliderRow(Strings.SetLevels, Strings.SetLevelsHint, 2, 5, () => d.Levels, v => d.Levels = (int)MathF.Round(v), v => $"{MathF.Round(v):0}"));
+        }
+        rows.Add(new ToggleRow(Strings.SetHideIcons, Strings.SetHideIconsHint, () => d.HideIcons, v => d.HideIcons = v));
+        return rows;
+    }
 
     /// <summary>
     /// Everything about the Dock on one page: its style (and only what the chosen style has of its own: the
@@ -204,8 +222,7 @@ public sealed class SettingsWindow : ShellPart
         new SliderRow(Strings.SetScale, Strings.SetScaleHint, 0.75f, 1.75f, () => C.Appearance.Scale, v => C.Appearance.Scale = v, v => $"{v * 100:0}%"),
         new HeaderRow(Strings.HeadIsland),
         new ToggleRow(Strings.SetIsland, Strings.SetIslandHint, () => C.Appearance.Island, v => C.Appearance.Island = v),
-        new ToggleRow(Strings.SetIslandAlways, Strings.SetIslandAlwaysHint, () => C.Appearance.IslandAlways, v => C.Appearance.IslandAlways = v),
-        new ButtonRow(Strings.SetIslandHome, Strings.SetIslandHomeHint, Strings.IslandToCenter, () => { C.Appearance.IslandX = 0; C.Appearance.IslandY = 0; Changed(true); }),
+        .. IslandRows(),
         new HeaderRow(Strings.SecSystem),
         new ToggleRow(Strings.SetHideTaskbar, Strings.SetHideTaskbarHint, () => C.HideTaskbar, v => C.HideTaskbar = v),
         .. AutostartRows(),
@@ -215,6 +232,15 @@ public sealed class SettingsWindow : ShellPart
         new ButtonRow(Strings.AboutTitle, Strings.AboutHint, Strings.OpenHomepage, () => AppLauncher.Open("https://github.com/kkssddss/GlassDock")),
         new ButtonRow(Strings.AboutProblem, Strings.AboutProblemHint, Strings.OpenFolder, () => AppLauncher.Open(Log.Dir)),
     ];
+
+    /// <summary>The island's own settings, only while it's on; back to the middle only once it's been moved.</summary>
+    IEnumerable<Row> IslandRows()
+    {
+        var a = C.Appearance;
+        if (!a.Island) yield break;
+        yield return new ToggleRow(Strings.SetIslandAlways, Strings.SetIslandAlwaysHint, () => a.IslandAlways, v => a.IslandAlways = v);
+        yield return new ButtonRow(Strings.SetIslandHome, Strings.SetIslandHomeHint, Strings.IslandToCenter, () => { a.IslandX = 0; a.IslandY = 0; Changed(true); }, () => a.IslandX != 0 || a.IslandY != 0);
+    }
 
     static float Snap(float v, float step) => MathF.Round(v / step) * step;
 
@@ -347,9 +373,17 @@ public sealed class SettingsWindow : ShellPart
                 case ButtonRow btn:
                 {
                     var b = new Box(ctl.Right - 150 * S, ctl.Y, 150 * S, 30 * S);
-                    if (Ctx.Soft) { Widgets.SoftButton(c, b, btn.Button, false, S); break; }
-                    c.FillRoundRect(b.X, b.Y, b.W, b.H, b.H / 2, hover.row == i ? new Color4(1, 1, 1, 0.26f) : Ink.Fill);
-                    c.Text(btn.Button, b.X, b.Y, b.W, b.H, 12.5f * S, Ink.Primary, align: TextAlignment.Center);
+                    bool can = btn.Enabled, down = can && pressedRow == i && hover.row == i;
+                    float opacity = c.Opacity;
+                    if (!can) c.Opacity = opacity * 0.4f;   // nothing to do now: greyed out
+                    if (Ctx.Soft) Widgets.SoftButton(c, b, btn.Button, down, S);
+                    else
+                    {
+                        var fill = down ? new Color4(1, 1, 1, 0.36f) : can && hover.row == i ? new Color4(1, 1, 1, 0.26f) : Ink.Fill;
+                        c.FillRoundRect(b.X, b.Y, b.W, b.H, b.H / 2, fill);
+                        c.Text(btn.Button, b.X, b.Y, b.W, b.H, 12.5f * S, Ink.Primary, align: TextAlignment.Center);
+                    }
+                    c.Opacity = opacity;
                     break;
                 }
             }
@@ -424,6 +458,11 @@ public sealed class SettingsWindow : ShellPart
         if (row != hover.row || sec != hoverSection || close != hoverClose) { hover = (row, 0); hoverSection = sec; hoverClose = close; Dirty = true; }
     }
 
+    public override void OnCaptureLost()
+    {
+        if (pressedRow >= 0) { pressedRow = -1; Dirty = true; }
+    }
+
     public override void OnPointerLeave()
     {
         hover = (-1, 0);
@@ -448,6 +487,7 @@ public sealed class SettingsWindow : ShellPart
         var rows = Rows();
         int row = RowAt(rows, p);
         if (row >= 0 && rows[row] is SliderRow) { dragRow = row; SetSlider(row, p); return true; }
+        if (row >= 0 && rows[row] is ButtonRow { Enabled: true }) { pressedRow = row; Dirty = true; return true; }   // drawn pressed in while held
         return false;
     }
 
@@ -465,6 +505,8 @@ public sealed class SettingsWindow : ShellPart
     {
         if (moving) { moving = false; return; }
         if (dragRow >= 0) { dragRow = -1; Changed(true); return; }
+        int held = pressedRow;
+        if (held >= 0) { pressedRow = -1; Dirty = true; }
         if (CloseBox.Contains(p)) { Close(); return; }
         for (int i = 0; i < SectionNames.Length; i++)
             if (SectionBox(i).Contains(p)) { ShowSection(i); return; }
@@ -481,7 +523,7 @@ public sealed class SettingsWindow : ShellPart
                 if (i >= 0 && i < ch.Options.Length) { ch.Set(i); Changed(true); }
                 break;
             }
-            case ButtonRow btn: btn.Click(); break;
+            case ButtonRow btn when btn.Enabled && (held < 0 || held == row): btn.Click(); Dirty = true; break;
         }
     }
 }
