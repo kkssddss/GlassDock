@@ -304,14 +304,23 @@ public static unsafe class WindowOps
         };
     }
 
-    /// <summary>True when the foreground window covers the whole monitor (game, video), ignoring the desktop and our own windows.</summary>
-    public static bool ForegroundIsFullscreen(Win32.RECT monitor, Func<nint, bool> isOurs)
+    /// <summary>True when <paramref name="window"/> covers the whole monitor (game, video), ignoring the desktop, the taskbar, Alt+Tab and our own windows.</summary>
+    public static bool CoversMonitor(nint window, Win32.RECT monitor, Func<nint, bool> isOurs)
     {
-        nint fg = Win32.GetForegroundWindow();
-        if (fg == 0 || isOurs(fg)) return false;
-        string cls = Win32.ClassName(fg);
-        if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
-        Win32.GetWindowRect(fg, out var r);
+        if (window == 0 || isOurs(window)) return false;
+        string cls = Win32.ClassName(window);
+        if (IsShell(cls) || IsSwitcher(cls)) return false;
+        Win32.GetWindowRect(window, out var r);
         return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
     }
+
+    /// <summary>The desktop and the taskbar.</summary>
+    public static bool IsShell(string cls) => cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
+
+    /// <summary>
+    /// Alt+Tab and Task view (Win+Tab): a see-through window over the whole screen while it's up. It isn't
+    /// a full-screen app: what counts is the window it switches to.
+    /// </summary>
+    public static bool IsSwitcher(string cls) =>
+        cls is "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame" or "TaskSwitcherWnd" or "TaskSwitcherOverlayWnd" or "ForegroundStaging";
 }

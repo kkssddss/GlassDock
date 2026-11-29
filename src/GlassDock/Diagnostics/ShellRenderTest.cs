@@ -99,7 +99,7 @@ public static unsafe class ShellRenderTest
             var ctx = new ShellContext
             {
                 S = s, Width = w, Height = h, Canvas = canvas, Store = store, Icons = icons,
-                Weather = new Weather(store), Calendar = new CalendarFeed(store), Offscreen = true,
+                Weather = new Weather(store), Offscreen = true,
             };
             ctx.Origin = (info.Monitor.Left, info.Monitor.Top);
             ctx.Backdrop.Update(deep, w, h);
@@ -120,7 +120,7 @@ public static unsafe class ShellRenderTest
             if (panel?.StartsWith("dock-") == true)
             {
                 var look = panel.Split(':');
-                store.Config.Dock.Style = look[0].StartsWith("dock-ice") ? "ice" : look[0] == "dock-aquarium" ? "aquarium" : "glass";
+                store.Config.Dock.Style = look[0].StartsWith("dock-ice") ? "ice" : look[0] == "dock-aquarium" ? "aquarium" : look[0] == "dock-classic" ? "classic" : "glass";
                 store.Config.Dock.Shelf = look[0] is "dock-ice-slab" or "dock-shelf";
                 store.Config.Dock.Background = look[0] != "dock-ice-slab";
                 store.Config.Dock.BottomMargin = Math.Max(store.Config.Dock.BottomMargin, 60);   // room under the Dock for the ice's front
@@ -176,19 +176,19 @@ public static unsafe class ShellRenderTest
             }
             ShellPart? open = panel switch
             {
-                "time" or "time-calendar" => new ClockPanel(ctx),
+                "time" => new ClockPanel(ctx),
                 "cc" or "cc-monitor" or "cc-windows" or "cc-nvidia" => new ControlCenter(ctx),
                 "sys" => new SystemPanel(ctx),
                 "apps" or "apps-pick" => new Launchpad(ctx),
                 "tasks" => new TaskOverview(ctx),
-                "settings" or "settings-dock" or "settings-bar" or "settings-docklook" or "settings-desktop" => new SettingsWindow(ctx),
+                "settings" or "settings-dock" or "settings-bar" or "settings-docklook" or "settings-desktop" or "settings-general" => new SettingsWindow(ctx),
                 "tray" => new TrayPopup(ctx, dock),
                 "desktop" => new DesktopFolders(ctx),
+                "dock-quick" => new DockQuick(ctx, dock),
                 _ => null,
             };
-            ctx.OpenPanel = panel?.StartsWith("settings") == true ? null : panel?.StartsWith("cc") == true ? "cc" : panel == "time-calendar" ? "time" : panel == "apps-pick" ? "apps" : panel;
+            ctx.OpenPanel = panel?.StartsWith("settings") == true ? null : panel?.StartsWith("cc") == true ? "cc" : panel == "apps-pick" ? "apps" : panel;
             if (open is PanelPart p) p.Open();
-            if (open is ClockPanel cp && panel == "time-calendar") cp.PreviewCalendarHelp();
             if (open is TrayPopup tp) tp.Open();
             if (open is ControlCenter ccp && panel != "cc") ccp.ShowTab(panel == "cc-monitor" ? 0 : panel == "cc-windows" ? 1 : 2);
             if (open is Launchpad lpp && panel == "apps-pick")   // picking, with the first two taskbar apps ticked
@@ -216,7 +216,7 @@ public static unsafe class ShellRenderTest
                 for (int k = 0; k < 3; k++) cm.OnKey(0x28);   // highlight a row (↓ three times)
                 parts.Add(cm);
             }
-            if (open is SettingsWindow sw) { sw.Open(); if (panel == "settings-dock") sw.ShowSection(SettingsWindow.Page.DockSize); if (panel == "settings-bar") sw.ShowSection(SettingsWindow.Page.TimeStatus); if (panel == "settings-docklook") sw.ShowSection(SettingsWindow.Page.DockStyle); if (panel == "settings-desktop") sw.ShowSection(SettingsWindow.Page.Desktop); }
+            if (open is SettingsWindow sw) { sw.Open(); if (panel == "settings-dock") sw.ShowSection(SettingsWindow.Page.Dock); if (panel == "settings-bar") sw.ShowSection(SettingsWindow.Page.Time); if (panel == "settings-docklook") sw.ShowSection(SettingsWindow.Page.Dock); if (panel == "settings-desktop") sw.ShowSection(SettingsWindow.Page.Desktop); if (panel == "settings-general") sw.ShowSection(SettingsWindow.Page.General); }
             if (open is DesktopFolders df) df.Preview();
             if (open is not null) parts.Insert(open is Launchpad or TaskOverview or DesktopFolders ? 0 : parts.Count, open);
 

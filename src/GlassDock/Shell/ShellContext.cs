@@ -33,7 +33,6 @@ public sealed class ShellContext
     /// <summary>The one Mac-style brightness slider (picks Windows SDR brightness or the monitor's backlight).</summary>
     public ScreenBrightness? Brightness { get; set; }
     public required Weather Weather { get; init; }
-    public required CalendarFeed Calendar { get; init; }
 
     public List<DockApp> Apps { get; set; } = [];
     public string ActiveTitle { get; set; } = "";

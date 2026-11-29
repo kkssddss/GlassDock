@@ -71,9 +71,10 @@ public sealed class Dock : ShellPart
     float Gap => Math.Max(0, Set.Gap) * S;
     float PadX => Icon * 15 / 56;
     float PadY => Icon * 11 / 56;
-    // With the line under the icons on, it sits ShelfGap below them (the animals walk on it).
-    float ShelfRoom => Set.Shelf ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
-    float BottomPad => Set.Shelf ? PadY * 0.6f : PadY;
+    // With the line under the icons on, it sits ShelfGap below them (the animals walk on it). The classic
+    // style's shelf reaches a third of an icon in front of them, its front edge where the line would be.
+    float ShelfRoom => Classic ? Icon * 0.32f : Set.Shelf ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
+    float BottomPad => Classic ? PadY * 0.8f : Set.Shelf ? PadY * 0.6f : PadY;
     float DockHeight => MathF.Max(Icon + PadY + ShelfRoom + BottomPad, Math.Clamp(Set.Height, 0, 600) * S);
     /// <summary>The Dock's middle across the screen: the screen's middle, moved as far as the user dragged it (kept on the screen).</summary>
     float CenterX
@@ -256,6 +257,9 @@ public sealed class Dock : ShellPart
         Ctx.SetPanel("tray");
     }
 
+    /// <summary>The Dock controls icon, for its panel to open above.</summary>
+    public Box ControlBox => slots.FindIndex(s => s.Kind == Kind.DockControl) is int c and >= 0 ? IconBox(c) : TrayBox;
+
     /// <summary>The tray icon, for the pop-up to open above.</summary>
     public Box TrayBox => slots.FindIndex(s => s.Kind == Kind.Tray) is int t and >= 0 ? IconBox(t) : new Box(Ctx.Width / 2f, DockBox.Y, 0, 0);
     public float DockTop => DockBox.Y;
@@ -431,6 +435,7 @@ public sealed class Dock : ShellPart
             if (dragging) h += 160 * S;   // room to drag an icon up and out
             // The band of ice round the Dock and its heaps of snow (the animals have a window of their own).
             if (Iced) h = MathF.Max(h, DockHeight + IceGap + 30 * S + Math.Max(0, Set.BottomMargin) * S);
+            if (TimeCard is { } card) h = MathF.Max(h, Ctx.Height - card.Y + 8 * S);
             h = MathF.Ceiling(h / (32 * S)) * 32 * S;   // fewer window resizes while a size slider moves
             return new Box(0, Ctx.Height - h, Ctx.Width, h);
         }
@@ -453,6 +458,7 @@ public sealed class Dock : ShellPart
                 if (MathF.Abs(slots[i].Bounce.Value) > 0.003f) yield return IconBox(i).Offset(0, slots[i].Bounce.Value * Icon);
             }
             if (ShowLabel) yield return LabelBox(hover);
+            if (TimeCard is { } card) yield return card.Inflate(2 * S);
             if (dragging) yield return new Box(dragPos.X - Icon, dragPos.Y - Icon, 2 * Icon, 2 * Icon);
         }
     }
@@ -466,6 +472,58 @@ public sealed class Dock : ShellPart
         var icon = IconBox(i);
         float w = Ctx.Canvas.Measure(slots[i].Label, 12.5f * S) + 24 * S;
         return new Box(icon.CenterX - w / 2, icon.Y - 38 * S, w, 28 * S);
+    }
+
+    /// <summary>
+    /// The pointer resting on the time in the Dock: a card above it with more: the date in words, the
+    /// weather here, and the time in the first other city of the world clock (its panel has the rest).
+    /// </summary>
+    List<(string Text, bool Main)> TimeCardLines()
+    {
+        var lines = new List<(string, bool)> { (Strings.LongDate(Ctx.Now), true) };
+        if (Ctx.Weather.Reports.FirstOrDefault(r => r is not null) is { } report)
+            lines.Add(($"{report.Temperature:0}° {Strings.WeatherText(report.Code)} · {report.City}", false));
+        if (Ctx.Config.WorldClocks.FirstOrDefault(c => c.Zone != WorldClockCity.LocalZone) is { } city)
+        {
+            try
+            {
+                var there = TimeZoneInfo.ConvertTimeFromUtc(Ctx.Now.ToUniversalTime(), TimeZoneInfo.FindSystemTimeZoneById(city.Zone));
+                lines.Add(($"{Strings.CityName(city)} {Strings.TimeOnly(there)}", false));
+            }
+            catch (Exception) { }
+        }
+        return lines;
+    }
+
+    Box? TimeCard
+    {
+        get
+        {
+            if (dragging || movingDock || statusHover != StatusPart.Time || Ctx.OpenPanel is not null || Ctx.MenuOpen()) return null;
+            int st = slots.FindIndex(s => s.Kind == Kind.Status);
+            if (st < 0) return null;
+            var time = StatusPartBox(IconBox(st), StatusPart.Time);
+            var lines = TimeCardLines();
+            float w = 0;
+            foreach (var (text, main) in lines) w = MathF.Max(w, Ctx.Canvas.Measure(text, main ? 13.5f * S : 12 * S, main ? FontWeight.SemiBold : FontWeight.Normal));
+            w += 32 * S;
+            float h = 16 * S + 22 * S + (lines.Count - 1) * 19 * S;
+            float x = Math.Clamp(time.CenterX - w / 2, 8 * S, Ctx.Width - w - 8 * S);
+            return new Box(x, RestDock.Y - 10 * S - h, w, h);
+        }
+    }
+
+    void DrawTimeCard(Canvas c, Box card)
+    {
+        c.DarkInk = Ink.IsLight(GlassBrightness(card));
+        float y = card.Y + 8 * S;
+        foreach (var (text, main) in TimeCardLines())
+        {
+            float lh = main ? 22 * S : 19 * S;
+            c.Text(text, card.X, y, card.W, lh, main ? 13.5f * S : 12 * S, main ? Ink.Primary : Ink.Secondary, main ? FontWeight.SemiBold : FontWeight.Normal, TextAlignment.Center);
+            y += lh;
+        }
+        c.DarkInk = false;
     }
 
     /// <summary>The lines between the sections (like the macOS Dock's divider).</summary>
@@ -569,7 +627,7 @@ public sealed class Dock : ShellPart
     /// How light it is right behind a box of the Dock, for the colour of text and line glyphs there: the
     /// scene behind the Dock (the aquarium's sea), else the Dock's glass, else the desktop itself.
     /// </summary>
-    float LightBehind(Box box) => Ctx.SceneLight(box) ?? (Set.Background ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
+    float LightBehind(Box box) => Ctx.SceneLight(box) ?? (Set.Background && !Classic ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
 
     /// <summary>
     /// The ink of the Dock's text and line icons: one for the whole Dock, from how light it is behind the
@@ -659,7 +717,12 @@ public sealed class Dock : ShellPart
 
     // ---------- drawing ----------
 
+    /// <summary>The Dock's styles, in the order the settings offer them.</summary>
+    public static readonly string[] Styles = ["glass", "ice", "classic", "aquarium"];
+
     bool Iced => Set.Style == "ice";
+    /// <summary>The classic style: a shelf of glass in perspective, like the Dock of Mac OS X Leopard (see <see cref="DrawShelf3D"/>).</summary>
+    bool Classic => Set.Style == "classic";
     bool Aquarium => Set.Style == "aquarium";
 
     /// <summary>
@@ -706,7 +769,7 @@ public sealed class Dock : ShellPart
     public override void CollectGlass(List<GlassShape> shapes)
     {
         var d = DockBox;
-        if (Set.Background && !Aquarium)   // in the aquarium style the tank is the Dock's background
+        if (Set.Background && !Aquarium && !Classic)   // the tank is the aquarium's background, the shelf the classic style's
         {
             shapes.Add(GlassShape.Create(d.X, d.Y, d.W, d.H, Radius(d), GlassStyle.Clear(S)));
         }
@@ -715,13 +778,16 @@ public sealed class Dock : ShellPart
             var l = LabelBox(hover);
             shapes.Add(GlassShape.Create(l.X, l.Y, l.W, l.H, l.H / 2, GlassStyle.Panel(S) with { ShadowOpacity = 0.12f }));
         }
+        if (TimeCard is { } card)
+            shapes.Add(GlassShape.Create(card.X, card.Y, card.W, card.H, 14 * S, GlassStyle.Panel(S) with { ShadowOpacity = 0.14f }));
     }
 
     public override void Draw(Canvas c)
     {
         var dock = DockBox;
         float floor = LineY(dock);
-        if (!Iced && !Aquarium && Set.Shelf)
+        if (Classic) DrawShelf3D(c, dock);
+        else if (!Iced && !Aquarium && Set.Shelf)
         {
             // A thin shelf the icons stand on, with a soft glow.
             c.Line(new Vector2(dock.X + PadX * 0.6f, floor), new Vector2(dock.Right - PadX * 0.6f, floor), new Color4(1, 1, 1, 0.16f), 4 * S);
@@ -735,7 +801,7 @@ public sealed class Dock : ShellPart
             if (dragging && slot == dragSlot) continue;   // drawn under the pointer instead
             if (slot.Kind == Kind.Status) { DrawStatus(c, icon); continue; }
             if (slot.Kind == Kind.Tray) { DrawTray(c, icon, i == hover); continue; }
-            c.SoftShadow(icon.CenterX, IconsBottom(dock) + PadY * 0.4f, icon.W * 0.42f, Icon * 0.11f, 0.3f);
+            if (!Classic) c.SoftShadow(icon.CenterX, IconsBottom(dock) + PadY * 0.4f, icon.W * 0.42f, Icon * 0.11f, 0.3f);
             if (slot.Alert)   // asking for attention: an orange glow behind it, like a flashing taskbar button
             {
                 c.Glow(icon.CenterX, icon.CenterY, icon.W * 0.95f, icon.H * 0.95f, AlertGlow);
@@ -749,16 +815,19 @@ public sealed class Dock : ShellPart
                 DesktopFolders.Progress(c, icon.X + icon.W * 0.16f, icon.Bottom - icon.W * 0.12f, icon.W * 0.68f, folderHover / HoverOpen, S);
 
             // Running dots just under the icon (above the line, when there is one).
-            float dy = IconsBottom(dock) + (ShelfRoom > 8 * S ? MathF.Min(ShelfRoom * 0.4f, PadY * 0.5f) : PadY * 0.5f);
+            float dy = Classic ? IconsBottom(dock) + ShelfRoom * 0.62f
+                : IconsBottom(dock) + (ShelfRoom > 8 * S ? MathF.Min(ShelfRoom * 0.4f, PadY * 0.5f) : PadY * 0.5f);
             if (slot.Alert)
                 c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, AlertColor);
+            else if (Classic && (slot.Active || slot.Running))
+                ShelfLight(c, icon.CenterX, dy, slot.Active);
             else if (slot.Active)
                 c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, Ink.Primary);
             else if (slot.Running)
                 c.FillCircle(icon.CenterX, dy, 2 * S, new Color4(1, 1, 1, 0.9f));
         }
 
-        foreach (var line in LineBoxes(dock))
+        foreach (var line in Classic ? [] : LineBoxes(dock))   // the classic style's dividers lie on its shelf
         {
             float h = MathF.Max(Icon * 0.8f, 22 * S);
             c.Line(new Vector2(line.CenterX, line.CenterY - h / 2), new Vector2(line.CenterX, line.CenterY + h / 2), new Color4(1, 1, 1, 0.6f), 2 * S);
@@ -784,6 +853,63 @@ public sealed class Dock : ShellPart
             c.Text(slots[hover].Label, l.X, l.Y, l.W, l.H, 12.5f * S, Ink.Primary, align: TextAlignment.Center);
             c.DarkInk = false;
         }
+        if (TimeCard is { } card) DrawTimeCard(c, card);
+    }
+
+    /// <summary>
+    /// The classic style, after the Dock of Mac OS X Leopard: a shelf of frosted glass seen in perspective
+    /// (narrower at the back) that the icons stand on, mirrored in it and fading toward its bright front
+    /// edge, with a thin face under that edge and the dividers as dashed lines across it.
+    /// </summary>
+    void DrawShelf3D(Canvas c, Box dock)
+    {
+        float floor = IconsBottom(dock), front = LineY(dock), back = floor - Icon * 0.2f, inset = (front - back) * 0.9f, face = 3.5f * S;
+        Vector2 tl = new(dock.X + inset, back), tr = new(dock.Right - inset, back), br = new(dock.Right, front), bl = new(dock.X, front);
+        c.SoftShadow(dock.CenterX, front + face, dock.W * 0.55f, 7 * S, 0.28f);
+        using var shelf = c.Shape([tl, tr, br, bl]);
+        c.FillShaded(shelf, back, front, new Color4(1, 1, 1, 0.7f), new Color4(0.86f, 0.9f, 0.96f, 0.48f));
+
+        // The icons mirrored in it, fading out toward the front.
+        c.PushClip(shelf);
+        var saved = c.Context.Transform;
+        float opacity = c.Opacity;
+        c.Context.Transform = Matrix3x2.CreateScale(1, -1, new Vector2(0, floor)) * saved;
+        c.Opacity = opacity * 0.5f;
+        for (int i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i];
+            if (slot.Kind is Kind.Status or Kind.Tray || (dragging && slot == dragSlot)) continue;
+            DrawIcon(c, slot, IconBox(i).Offset(0, slot.Bounce.Value * Icon));
+        }
+        c.Context.Transform = saved;
+        c.Opacity = opacity;
+        c.FillShaded(shelf, floor, front, new Color4(0.9f, 0.93f, 0.97f, 0), new Color4(0.9f, 0.93f, 0.97f, 0.6f));
+        c.PopClip();
+
+        // The dividers: dashed lines running from the back to the front, in perspective.
+        foreach (var line in LineBoxes(dock))
+        {
+            float t = (line.CenterX - dock.X) / dock.W;
+            var from = new Vector2(tl.X + t * (tr.X - tl.X), back + 1 * S);
+            var to = new Vector2(line.CenterX, front - 1 * S);
+            for (int k = 0; k < 3; k++)
+                c.Line(Vector2.Lerp(from, to, k / 3f + 0.04f), Vector2.Lerp(from, to, k / 3f + 0.24f), new Color4(1, 1, 1, 0.85f), 2 * S);
+        }
+
+        // The back edge catching a little light, the bright front edge, and the thin face under it.
+        c.Line(tl, tr, new Color4(1, 1, 1, 0.45f), 1 * S);
+        using var faceShape = c.Shape([bl, br, br + new Vector2(0, face), bl + new Vector2(0, face)]);
+        c.FillShaded(faceShape, front, front + face, new Color4(1, 1, 1, 0.5f), new Color4(0.75f, 0.8f, 0.88f, 0.3f));
+        c.Line(bl, br, new Color4(1, 1, 1, 0.95f), 1.4f * S);
+        c.Line(bl + new Vector2(0, face), br + new Vector2(0, face), new Color4(0, 0, 0, 0.22f), 1 * S);
+    }
+
+    /// <summary>The classic style's mark of a running app: a small blue light on the shelf, brighter for the app in front.</summary>
+    void ShelfLight(Canvas c, float x, float y, bool active)
+    {
+        c.Glow(x, y, (active ? 15 : 12) * S, (active ? 6 : 5) * S, new Color4(0.3f, 0.7f, 1f, 1f));
+        c.Glow(x, y, (active ? 7 : 6) * S, (active ? 3 : 2.5f) * S, new Color4(0.75f, 0.92f, 1f, 1f));
+        c.FillEllipse(x, y, 3 * S, 1.7f * S, new Color4(0.94f, 0.99f, 1, 1));
     }
 
     // ---------- animation & input ----------
@@ -876,6 +1002,13 @@ public sealed class Dock : ShellPart
                 ring = Set.Background ? rest.Inflate(IceGap) : null;
                 slab = Set.Shelf ? (rest.X + PadX * 0.6f - IceGap, rest.Right - PadX * 0.6f + IceGap, LineY(rest)) : null;
                 radius = Radius(rest) + IceGap;
+            }
+            else if (Classic)
+            {
+                // On the classic style's shelf, in front of the icons.
+                slab = (rest.X + PadX * 0.6f, rest.Right - PadX * 0.6f, IconsBottom(rest) + ShelfRoom * 0.55f);
+                ring = null;
+                radius = Radius(rest);
             }
             else
             {
@@ -1514,7 +1647,8 @@ public sealed class Dock : ShellPart
                     (Strings.LauncherIconReset, Set.AllAppsIcon is not null ? () => { Set.AllAppsIcon = null; Ctx.Store.Save(); Dirty = true; } : null),
                     (null, null), .. DockItems()]);
                 break;
-            default: Ctx.ShowMenu(DockItems()); break;   // the Dock's glass, Start, Task view: Dock settings, then GlassDock's own menu
+            case Kind.Start: Ctx.ShowMenu([.. Power.Menu(), (null, null), .. DockItems()]); break;   // as on Windows: lock, sleep, restart, shut down
+            default: Ctx.ShowMenu(DockItems()); break;   // the Dock's glass, Task view: Dock settings, then GlassDock's own menu
         }
     }
 

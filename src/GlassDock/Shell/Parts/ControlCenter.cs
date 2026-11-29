@@ -22,7 +22,7 @@ public sealed class ControlCenter : PanelPart
 {
     enum Target
     {
-        None, SpeakerMute, SpeakerSlider, SpeakerPicker, MicMute, MicSlider, MicPicker, DeviceItem, Settings,
+        None, SpeakerMute, SpeakerSlider, SpeakerPicker, MicMute, MicSlider, MicPicker, DeviceItem, Settings, Power,
         Brightness, Look, NightShift, More, Tab, MonitorSlider, HdrSwitch, SdrSlider, WindowsSettings, Reset, Channel, ColorSlider,
     }
 
@@ -84,7 +84,9 @@ public sealed class ControlCenter : PanelPart
     Box DisplayTile0 => new(Content0.X, MicTile.Bottom + TileGap, W, 0);
     Box DisplayTile => DisplayTile0 with { H = DisplayH };
     Box BatteryTile => new(Content0.X, DisplayTile.Bottom + TileGap, W, BatteryH);
-    Box SettingsTile => new(Content0.X, BatteryTile.Bottom + TileGap, W, 44 * S);
+    Box SettingsTile => new(Content0.X, BatteryTile.Bottom + TileGap, W - 44 * S - TileGap, 44 * S);
+    /// <summary>Lock, sleep, sign out, restart, shut down (see <see cref="Apps.Power"/>).</summary>
+    Box PowerTile => new(Content0.X + W - 44 * S, BatteryTile.Bottom + TileGap, 44 * S, 44 * S);
 
     Box MuteBox(Box tile) => new(tile.X + Pad, tile.Y + 34 * S, 40 * S, 40 * S);
     Box SliderBox(Box tile) => new(tile.X + Pad + 52 * S, tile.Y + 38 * S, tile.W - 2 * Pad - 52 * S, 32 * S);
@@ -248,6 +250,7 @@ public sealed class ControlCenter : PanelPart
         AddTile(shapes, DisplayTile, style, 26 * S);
         AddTile(shapes, BatteryTile, style, 26 * S);
         AddTile(shapes, SettingsTile, style, 22 * S);
+        AddTile(shapes, PowerTile, style, 22 * S);
     }
 
     // ---------- drawing ----------
@@ -262,6 +265,9 @@ public sealed class ControlCenter : PanelPart
         if (hover.target == Target.Settings) c.FillRoundRect(st.X, st.Y, st.W, st.H, 22 * S, new Color4(1, 1, 1, 0.12f));
         Glyphs.ControlCenter(c, st.X + 30 * S, st.CenterY, 16 * S, S);
         c.Text(Strings.GlassDockSettings, st.X + 52 * S, st.Y, st.W - 64 * S, st.H, 13 * S, Ink.Primary, FontWeight.SemiBold);
+        var pw = PowerTile;
+        if (hover.target == Target.Power) c.FillCircle(pw.CenterX, pw.CenterY, pw.W / 2, new Color4(1, 1, 1, 0.12f));
+        Glyphs.Power(c, pw.CenterX, pw.CenterY, 18 * S, Ink.Primary, S);
     }
 
     void DrawAudioTile(Canvas c, Box tile, string title, (float volume, bool muted) state, List<AudioDevice> devices, string? currentId, Audio.Flow flow)
@@ -434,6 +440,7 @@ public sealed class ControlCenter : PanelPart
                 if (r.Target != Target.None && r.Enabled && r.Box.Contains(p)) return (r.Target, r.Index);
         }
         if (SettingsTile.Contains(p)) return (Target.Settings, 0);
+        if (PowerTile.Contains(p)) return (Target.Power, 0);
         return (Target.None, 0);
     }
 
@@ -584,6 +591,10 @@ public sealed class ControlCenter : PanelPart
             case Target.Settings:
                 Ctx.SetPanel(null);
                 Ctx.OpenSettings();
+                break;
+            case Target.Power:
+                Ctx.SetPanel(null);
+                Ctx.ShowMenu(Apps.Power.Menu());
                 break;
         }
         Dirty = true;

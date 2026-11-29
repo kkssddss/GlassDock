@@ -8,7 +8,7 @@ namespace GlassDock.Core;
 /// <summary>Everything the user can set, stored as %APPDATA%\GlassDock\config.json and edited in the Settings window.</summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 7;
+    public const int CurrentVersion = 8;
     public int Version { get; set; }
 
     /// <summary>Hide the Windows taskbar while GlassDock runs (it comes back on exit, even after a crash).</summary>
@@ -31,8 +31,6 @@ public sealed class AppConfig
     /// <summary>World clock rows; "Local" is this PC's own time zone.</summary>
     public List<WorldClockCity> WorldClocks { get; set; } = [];
 
-    /// <summary>iCalendar (.ics) links, e.g. Google Calendar's "Secret address in iCal format".</summary>
-    public List<string> CalendarUrls { get; set; } = [];
 
     /// <summary>Extra Dock icons after the taskbar apps; an item with actions runs them in order when clicked.</summary>
     public List<DockExtra> DockExtras { get; set; } = [];
@@ -115,7 +113,7 @@ public sealed class DockSettings
     /// <summary>Ice: how far the band of ice stays from the Dock (pixels at 100%), so the animals walk clear of the icons.</summary>
     public float IceGap { get; set; } = 22;
     /// <summary>The animals on the Dock (on the ice, the line, or the slab's top edge): "all", "king", "penguin", "yeti", "bigyeti" or "none".</summary>
-    public string Critter { get; set; } = "all";
+    public string Critter { get; set; } = "none";
     /// <summary>What the animals do: "mix" (walk, slip, slide, now and then dance), "walk", "roll" (curl up and slide about) or "dance".</summary>
     public string CritterAction { get; set; } = "mix";
     /// <summary>How big the animals are, in percent (100: the game's pictures one screen pixel per picture pixel at 100% scale).</summary>
@@ -318,6 +316,11 @@ public sealed class ConfigStore
         {
             // Version 7: the one-click launchers are hidden unless turned on (Settings, Behaviour).
             Config.Dock.LaunchSection = false;
+        }
+        if (Config.Version < 8)
+        {
+            // Version 8: no animals unless picked (Settings, Dock).
+            Config.Dock.Critter = "none";
         }
         // Old step-by-step chains (launch, wait for a window, click a button…) became one-click
         // launchers: the programs they launched, opened together.

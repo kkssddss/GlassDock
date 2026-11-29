@@ -43,7 +43,7 @@ public static unsafe class PerfTest
             var ctx = new ShellContext
             {
                 S = s, Width = w, Height = h, Canvas = canvas, Store = store, Icons = icons,
-                Weather = new Weather(store), Calendar = new CalendarFeed(store),
+                Weather = new Weather(store),
             };
             using var query = gpu.Device.CreateQuery(new QueryDescription(QueryType.Event));
 
@@ -75,7 +75,7 @@ public static unsafe class PerfTest
             var media = new MediaSession();
             var settings = new SettingsWindow(ctx);
             settings.Open();
-            settings.ShowSection(SettingsWindow.Page.DockSize);
+            settings.ShowSection(SettingsWindow.Page.Dock);
             var cc = new ControlCenter(ctx);
             cc.Open();
             var parts = new (string name, ShellPart part)[]

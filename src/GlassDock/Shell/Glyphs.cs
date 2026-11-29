@@ -63,6 +63,14 @@ public static class Glyphs
         c.StrokeRoundRect(slot.CenterX - w * 0.28f, slot.CenterY - h * 0.38f, w, h, r, Ink.Primary, sw);
     }
 
+    /// <summary>The power symbol: a ring open at the top with a bar through the gap.</summary>
+    public static void Power(Canvas c, float cx, float cy, float size, Color4 color, float s)
+    {
+        float r = size * 0.42f;
+        c.Arc(new Vector2(cx, cy), r, -50, 230, color, 1.8f * s);   // open at the top (0 = right, clockwise)
+        c.Line(new Vector2(cx, cy - r - 1.5f * s), new Vector2(cx, cy - r * 0.1f), color, 1.8f * s);
+    }
+
     public static void ControlCenter(Canvas c, float cx, float cy, float size, float s)
     {
         float w = size, h = size * 0.34f, sw = 1.6f * s;

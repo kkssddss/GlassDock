@@ -46,7 +46,7 @@ public static class TaskbarApps
                 apps.Add(app);
             }
             app.Windows.Add(hwnd);
-            if (hwnd == foreground)
+            if (hwnd == foreground && !GlassDock.Native.Win32.IsIconic(hwnd))   // a window just minimized can still be called the one in front
                 app.Active = true;
             var started = StartTime(pid);
             if (started < app.Started) app.Started = started;

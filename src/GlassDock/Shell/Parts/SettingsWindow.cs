@@ -2,28 +2,32 @@ using System.Numerics;
 using GlassDock.Apps;
 using GlassDock.Core;
 using GlassDock.Graphics;
+using Vortice.Direct2D1;
 using Vortice.DirectWrite;
 using Vortice.Mathematics;
 
 namespace GlassDock.Shell.Parts;
 
 /// <summary>
-/// The Settings window: sections on the left, sliders and switches on the right.
-/// Every change applies immediately (drag the icon size slider and watch the Dock)
-/// and is saved to config.json. Drag the title area to move it; × or Esc closes it.
+/// The Settings window: four pages on the left (the Dock, the desktop, the time and weather, and
+/// everything else), sliders and switches on the right under small headings, scrolling when a page is
+/// long. Every change applies immediately (drag the icon size slider and watch the Dock) and is saved
+/// to config.json. Drag the title area to move it; × or Esc closes it.
 /// </summary>
 public sealed class SettingsWindow : ShellPart
 {
     /// <summary>The pages, in the order of the sidebar (see <see cref="ShowSection"/>; <see cref="Page"/> names them for other parts).</summary>
-    enum Section { Appearance, DockStyle, DockSize, DockIcons, TimeStatus, Desktop, System, About }
+    enum Section { Dock, Desktop, Time, General }
 
-    /// <summary>The pages other parts open: the Dock's style (the Dock controls icon), its size and place, the desktop.</summary>
+    /// <summary>The pages other parts open.</summary>
     public static class Page
     {
-        public const int DockStyle = (int)Section.DockStyle, DockSize = (int)Section.DockSize, TimeStatus = (int)Section.TimeStatus, Desktop = (int)Section.Desktop;
+        public const int Dock = (int)Section.Dock, Desktop = (int)Section.Desktop, Time = (int)Section.Time, General = (int)Section.General;
     }
 
     abstract record Row(string Label, string? Hint);
+    /// <summary>A small heading over the rows that belong together.</summary>
+    sealed record HeaderRow(string Label) : Row(Label, null);
     sealed record SliderRow(string Label, string? Hint, float Min, float Max, Func<float> Get, Action<float> Set, Func<float, string> Format) : Row(Label, Hint);
     sealed record ToggleRow(string Label, string? Hint, Func<bool> Get, Action<bool> Set) : Row(Label, Hint);
     sealed record ChoiceRow(string Label, string? Hint, string[] Options, Func<int> Get, Action<int> Set) : Row(Label, Hint);
@@ -32,6 +36,7 @@ public sealed class SettingsWindow : ShellPart
     Spring progress = new(0, 0.38f, 0.82f, 0.0005f);
     Section section;
     Vector2 offset;
+    float scroll;
     (int row, int sub) hover = (-1, 0);
     int dragRow = -1;
     bool hoverClose, moving;
@@ -47,17 +52,16 @@ public sealed class SettingsWindow : ShellPart
     public override bool Activatable => true;
 
     public void Open() { progress.Target = 1; Dirty = true; }
-    /// <summary>For screenshots: pick the section to show.</summary>
-    public void ShowSection(int index) { section = (Section)Math.Clamp(index, 0, SectionNames.Length - 1); Dirty = true; }
+    /// <summary>Shows a page (see <see cref="Page"/>), from its top.</summary>
+    public void ShowSection(int index) { section = (Section)Math.Clamp(index, 0, SectionNames.Length - 1); scroll = 0; hover = (-1, 0); Dirty = true; }
     public void Close() { progress.Target = 0; Dirty = true; if (pendingSave) Save(); }
-    public int SectionIndex => (int)section;
 
     AppConfig C => Ctx.Config;
 
     // ---------- layout ----------
 
     float Wd => 760 * S;
-    float Ht => 720 * S;
+    float Ht => 680 * S;
     Box Frame => new((Ctx.Width - Wd) / 2 + offset.X, (Ctx.Height - Ht) / 2 + offset.Y, Wd, Ht);
     public override Box Bounds => Frame.Inflate(34 * S);
     Box Sidebar => new(Frame.X + 12 * S, Frame.Y + 56 * S, 176 * S, Frame.H - 68 * S);
@@ -65,87 +69,37 @@ public sealed class SettingsWindow : ShellPart
     Box TitleBar => new(Frame.X, Frame.Y, Frame.W - 50 * S, 48 * S);
     Box CloseBox => new(Frame.Right - 42 * S, Frame.Y + 12 * S, 26 * S, 26 * S);
     Box SectionBox(int i) => new(Sidebar.X + 8 * S, Sidebar.Y + 10 * S + i * 40 * S, Sidebar.W - 16 * S, 34 * S);
-    Box RowBox(int i) => new(Pane.X + 18 * S, Pane.Y + 14 * S + i * 50 * S, Pane.W - 36 * S, 48 * S);
-    Box Control(int i) { var r = RowBox(i); return new Box(r.X + r.W * 0.48f, r.Y + 8 * S, r.W * 0.52f, 28 * S); }
 
-    string[] SectionNames => [Strings.SecAppearance, Strings.SecDockStyle, Strings.SecDockSize, Strings.SecDockIcons, Strings.SecTimeStatus, Strings.SecDesktop, Strings.SecSystem, Strings.SecAbout];
+    // Rows are 50 px apart, headings 38; the page scrolls when they don't all fit.
+    static float Step(Row r) => r is HeaderRow ? 38 : 50;
+    float PageHeight(List<Row> rows) => (14 + rows.Sum(Step) + 12) * S;
+    float MaxScroll(List<Row> rows) => MathF.Max(0, PageHeight(rows) - Pane.H);
 
-    /// <summary>
-    /// The Dock's style (what the Dock's own controls icon opens): glass, ice or aquarium, then only what
-    /// the chosen style has: the slab, the line and the animals for glass; the slab, the snowy ground or
-    /// the band of ice and the animals for ice; how tall the tank is for the aquarium.
-    /// </summary>
-    List<Row> DockStyleRows()
+    Box RowBox(List<Row> rows, int i)
     {
-        var d = C.Dock;
-        var rows = new List<Row>
-        {
-            new ChoiceRow(Strings.SetDockStyle, Strings.SetDockStyleHint, Strings.DockStyleNames, () => Math.Max(0, Array.IndexOf(DockStyles, d.Style)), i => { d.Style = DockStyles[i]; Dirty = true; }),
-        };
-        if (d.Style == "aquarium")
-        {
-            rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
-            return rows;
-        }
-        rows.Add(new ToggleRow(Strings.SetDockBackground, Strings.SetDockBackgroundHint, () => d.Background, v => { d.Background = v; Dirty = true; }));
-        rows.Add(new ToggleRow(d.Style == "ice" ? Strings.SetSnowGround : Strings.SetDockShelf, d.Style == "ice" ? Strings.SetSnowGroundHint : Strings.SetDockShelfHint, () => d.Shelf, v => { d.Shelf = v; Dirty = true; }));
-        if (d.Style == "ice" && d.Background)
-            rows.Add(new SliderRow(Strings.SetIceGap, Strings.SetIceGapHint, 0, 80, () => d.IceGap, v => d.IceGap = v, v => $"{v:0} px"));
-        if (d.Style != "ice" && d.Shelf)
-            rows.Add(new SliderRow(Strings.SetShelfGap, Strings.SetShelfGapHint, 0, 80, () => d.ShelfGap, v => d.ShelfGap = v, v => $"{v:0} px"));
-        rows.Add(new ChoiceRow(Strings.SetCritter, Strings.SetCritterHint, Strings.CritterNames, () => Math.Max(0, Array.IndexOf(Critters, d.Critter)), i => { d.Critter = Critters[i]; Dirty = true; }));
-        if (d.Critter != "none")
-        {
-            rows.Add(new ChoiceRow(Strings.SetCritterAction, Strings.SetCritterActionHint, Strings.CritterActionNames, () => Math.Max(0, Array.IndexOf(CritterActions, d.CritterAction)), i => d.CritterAction = CritterActions[i]));
-            rows.Add(new SliderRow(Strings.SetCritterSize, Strings.SetCritterSizeHint, 40, 150, () => d.CritterSize, v => d.CritterSize = v, v => $"{v:0}%"));
-        }
-        return rows;
+        float y = Pane.Y + 14 * S - scroll;
+        for (int k = 0; k < i; k++) y += Step(rows[k]) * S;
+        return new Box(Pane.X + 18 * S, y, Pane.W - 36 * S, (Step(rows[i]) - 2) * S);
     }
+
+    Box Control(List<Row> rows, int i) { var r = RowBox(rows, i); return new Box(r.X + r.W * 0.48f, r.Y + 8 * S, r.W * 0.52f, 28 * S); }
+
+    /// <summary>A choice's segmented control: wider when it has more options.</summary>
+    Box ChoiceBox(List<Row> rows, int row, int options)
+    {
+        var ctl = Control(rows, row);
+        float w = MathF.Min(ctl.W, MathF.Max(140, options * 64) * S);
+        return new Box(ctl.Right - w, ctl.Y, w, 30 * S);
+    }
+
+    /// <summary>A row is on screen (and can be clicked) only inside the page, not scrolled out of it.</summary>
+    bool OnPage(Box row) => row.Y >= Pane.Y - 2 * S && row.Bottom <= Pane.Bottom + 2 * S;
+
+    string[] SectionNames => [Strings.SecDock, Strings.SecDesktop, Strings.SecTime, Strings.SecGeneral];
 
     List<Row> Rows() => section switch
     {
-        Section.Appearance =>
-        [
-            new SliderRow(Strings.SetScale, Strings.SetScaleHint, 0.75f, 1.75f, () => C.Appearance.Scale, v => C.Appearance.Scale = v, v => $"{v * 100:0}%"),
-            new SliderRow(Strings.SetClarity, Strings.SetClarityHint, 0, 1, () => C.Appearance.Clarity, v => C.Appearance.Clarity = v, v => $"{v * 100:0}%"),
-            new SliderRow(Strings.SetReflection, Strings.SetReflectionHint, 0, 2.5f, () => C.Appearance.Reflection, v => C.Appearance.Reflection = v, v => $"{v:0.00}"),
-        ],
-        // How big the Dock is and where it sits.
-        Section.DockSize =>
-        [
-            new SliderRow(Strings.SetIconSize, Strings.SetIconSizeHint, 24, 160, () => C.Dock.IconSize, v => C.Dock.IconSize = v, v => $"{v:0} px"),
-            new SliderRow(Strings.SetMagnify, Strings.SetMagnifyHint, 1, 3, () => C.Dock.Magnify, v => C.Dock.Magnify = v, v => $"{v:0.00}×"),
-            new SliderRow(Strings.SetMagnifyRange, Strings.SetMagnifyRangeHint, 1, 8, () => C.Dock.MagnifyRange, v => C.Dock.MagnifyRange = v, Strings.IconWidths),
-            new SliderRow(Strings.SetGap, Strings.SetGapHint, 0, 64, () => C.Dock.Gap, v => C.Dock.Gap = v, v => $"{v:0} px"),
-            new SliderRow(Strings.SetDockWidth, Strings.SetDockWidthHint, 0, MathF.Floor(Ctx.Width / S), () => C.Dock.Width, v => C.Dock.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
-            new SliderRow(Strings.SetDockTall, Strings.SetDockTallHint, 0, 400, () => C.Dock.Height, v => C.Dock.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
-            // Up to the top of the screen; past a little way up the Dock floats over windows instead of keeping room.
-            new SliderRow(Strings.SetBottom, Strings.SetBottomHint, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => C.Dock.BottomMargin, v => C.Dock.BottomMargin = v, v => $"{v:0} px"),
-        ],
-        Section.DockStyle => DockStyleRows(),
-        // What's in the Dock besides the apps, and how its icons behave.
-        Section.DockIcons =>
-        [
-            new ToggleRow(Strings.SetSystemIcons, Strings.SetSystemIconsHint, () => C.Dock.SystemIcons, v => C.Dock.SystemIcons = v),
-            new ToggleRow(Strings.SetLabels, Strings.SetLabelsHint, () => C.Dock.Labels, v => C.Dock.Labels = v),
-            new ToggleRow(Strings.SetTrayLine, Strings.SetTrayLineHint, () => C.Dock.TrayLine, v => C.Dock.TrayLine = v),
-            new ToggleRow(Strings.SetDockBounce, Strings.SetDockBounceHint, () => C.Dock.Bounce, v => C.Dock.Bounce = v),
-            new ToggleRow(Strings.SetLaunchers, Strings.SetLaunchersHint, () => C.Dock.LaunchSection, v => C.Dock.LaunchSection = v),
-        ],
-        // The time and the figures beside it, the weather in the time's panel, and the Dynamic Island.
-        Section.TimeStatus =>
-        [
-            new ChoiceRow(Strings.SetStatusPlace, Strings.SetStatusPlaceHint, Strings.StatusPlaces, () => C.Appearance.StatusPlace == "dock" ? 0 : 1, i => { C.Appearance.StatusPlace = i == 0 ? "dock" : "free"; Ctx.SetPanel(null); }),
-            new ChoiceRow(Strings.SetClockFace, Strings.SetClockFaceHint, Strings.ClockFaces, () => C.Appearance.ClockFace == "digital" ? 1 : 0, i => C.Appearance.ClockFace = i == 1 ? "digital" : "ring"),
-            new ToggleRow(Strings.Set24h, Strings.Set24hHint, () => C.Appearance.Clock24h, v => C.Appearance.Clock24h = v),
-            new ToggleRow(Strings.SetStats, Strings.SetStatsHint, () => C.Appearance.ShowStats, v => C.Appearance.ShowStats = v),
-            new SliderRow(Strings.SetBarTint, Strings.SetBarTintHint, 0, 1, () => C.Appearance.BarTint, v => C.Appearance.BarTint = v, v => $"{v * 100:0}%"),
-            new ChoiceRow(Strings.SetUnit, Strings.SetUnitHint, ["°F", "°C"], () => C.Weather.Unit == "C" ? 1 : 0, i => { C.Weather.Unit = i == 1 ? "C" : "F"; Ctx.Weather.Refresh(); }),
-            new ToggleRow(Strings.SetAutoLocation, Strings.SetAutoLocationHint, () => C.Weather.Auto, v => { C.Weather.Auto = v; C.Weather.Selected = 0; Ctx.Weather.Refresh(); }),
-            new ToggleRow(Strings.SetIsland, Strings.SetIslandHint, () => C.Appearance.Island, v => C.Appearance.Island = v),
-            new ToggleRow(Strings.SetIslandAlways, Strings.SetIslandAlwaysHint, () => C.Appearance.IslandAlways, v => C.Appearance.IslandAlways = v),
-            new ButtonRow(Strings.SetIslandHome, Strings.SetIslandHomeHint, Strings.IslandToCenter, () => { C.Appearance.IslandX = 0; C.Appearance.IslandY = 0; Changed(true); }),
-        ],
+        Section.Dock => DockRows(),
         Section.Desktop =>
         [
             new ToggleRow(Strings.SetDesktopGroups, Strings.SetDesktopGroupsHint, () => C.Desktop.Enabled, v => C.Desktop.Enabled = v),
@@ -155,21 +109,100 @@ public sealed class SettingsWindow : ShellPart
             new SliderRow(Strings.SetLevels, Strings.SetLevelsHint, 2, 5, () => C.Desktop.Levels, v => C.Desktop.Levels = (int)MathF.Round(v), v => $"{MathF.Round(v):0}"),
             new ButtonRow(Strings.SetDesktopHome, Strings.SetDesktopHomeHint, Strings.DesktopToCorner, () => { C.Desktop.X = 0; C.Desktop.Y = 0; Changed(true); }),
         ],
-        Section.System =>
+        // The time and the figures beside it, and the weather in the time's panel.
+        Section.Time =>
         [
-            new ToggleRow(Strings.SetHideTaskbar, Strings.SetHideTaskbarHint, () => C.HideTaskbar, v => C.HideTaskbar = v),
-            new ToggleRow(Strings.SetAutostart, Strings.SetAutostartHint, () => Autostart.Enabled, v => Autostart.Enabled = v),
-            .. LanguageRows(),
+            new ChoiceRow(Strings.SetStatusPlace, Strings.SetStatusPlaceHint, Strings.StatusPlaces, () => C.Appearance.StatusPlace == "dock" ? 0 : 1, i => { C.Appearance.StatusPlace = i == 0 ? "dock" : "free"; Ctx.SetPanel(null); }),
+            new ChoiceRow(Strings.SetClockFace, Strings.SetClockFaceHint, Strings.ClockFaces, () => C.Appearance.ClockFace == "digital" ? 1 : 0, i => C.Appearance.ClockFace = i == 1 ? "digital" : "ring"),
+            new ToggleRow(Strings.Set24h, Strings.Set24hHint, () => C.Appearance.Clock24h, v => C.Appearance.Clock24h = v),
+            new ToggleRow(Strings.SetStats, Strings.SetStatsHint, () => C.Appearance.ShowStats, v => C.Appearance.ShowStats = v),
+            new SliderRow(Strings.SetBarTint, Strings.SetBarTintHint, 0, 1, () => C.Appearance.BarTint, v => C.Appearance.BarTint = v, v => $"{v * 100:0}%"),
+            new ChoiceRow(Strings.SetUnit, Strings.SetUnitHint, ["°F", "°C"], () => C.Weather.Unit == "C" ? 1 : 0, i => { C.Weather.Unit = i == 1 ? "C" : "F"; Ctx.Weather.Refresh(); }),
+            new ToggleRow(Strings.SetAutoLocation, Strings.SetAutoLocationHint, () => C.Weather.Auto, v => { C.Weather.Auto = v; C.Weather.Selected = 0; Ctx.Weather.Refresh(); }),
         ],
-        _ =>
-        [
-            new ButtonRow(Strings.AboutText, ConfigStore.FilePath, Strings.OpenFile, () => AppLauncher.Open("notepad.exe", $"\"{ConfigStore.FilePath}\"")),
-            new ButtonRow("", Log.Dir, Strings.OpenFolder, () => AppLauncher.Open(Log.Dir)),
-        ],
+        _ => GeneralRows(),
     };
 
-    static float Snap(float v, float step) => MathF.Round(v / step) * step;
+    /// <summary>
+    /// Everything about the Dock on one page: its style (and only what the chosen style has: the slab, the line
+    /// or the snow, the animals, the tank's height), then its size and place, then what's in it.
+    /// </summary>
+    List<Row> DockRows()
+    {
+        var d = C.Dock;
+        var rows = new List<Row>
+        {
+            new HeaderRow(Strings.HeadStyle),
+            new ChoiceRow(Strings.SetDockStyle, Strings.SetDockStyleHint, Strings.DockStyleNames, () => Math.Max(0, Array.IndexOf(Dock.Styles, d.Style)), i => { d.Style = Dock.Styles[i]; Dirty = true; }),
+        };
+        switch (d.Style)
+        {
+            case "aquarium":
+                rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
+                break;
+            case "classic":
+                break;   // the shelf is the style: no slab, no line
+            default:
+                bool ice = d.Style == "ice";
+                rows.Add(new ToggleRow(Strings.SetDockBackground, Strings.SetDockBackgroundHint, () => d.Background, v => { d.Background = v; Dirty = true; }));
+                rows.Add(new ToggleRow(ice ? Strings.SetSnowGround : Strings.SetDockShelf, ice ? Strings.SetSnowGroundHint : Strings.SetDockShelfHint, () => d.Shelf, v => { d.Shelf = v; Dirty = true; }));
+                if (ice && d.Background)
+                    rows.Add(new SliderRow(Strings.SetIceGap, Strings.SetIceGapHint, 0, 80, () => d.IceGap, v => d.IceGap = v, v => $"{v:0} px"));
+                if (!ice && d.Shelf)
+                    rows.Add(new SliderRow(Strings.SetShelfGap, Strings.SetShelfGapHint, 0, 80, () => d.ShelfGap, v => d.ShelfGap = v, v => $"{v:0} px"));
+                break;
+        }
+        if (d.Style != "aquarium")   // the animals don't live in the aquarium
+        {
+            rows.Add(new ChoiceRow(Strings.SetCritter, Strings.SetCritterHint, Strings.CritterNames, () => Math.Max(0, Array.IndexOf(Critters, d.Critter)), i => { d.Critter = Critters[i]; Dirty = true; }));
+            if (d.Critter != "none")
+            {
+                rows.Add(new ChoiceRow(Strings.SetCritterAction, Strings.SetCritterActionHint, Strings.CritterActionNames, () => Math.Max(0, Array.IndexOf(CritterActions, d.CritterAction)), i => d.CritterAction = CritterActions[i]));
+                rows.Add(new SliderRow(Strings.SetCritterSize, Strings.SetCritterSizeHint, 40, 150, () => d.CritterSize, v => d.CritterSize = v, v => $"{v:0}%"));
+            }
+        }
+        rows.AddRange(
+        [
+            new HeaderRow(Strings.HeadSize),
+            new SliderRow(Strings.SetIconSize, Strings.SetIconSizeHint, 24, 160, () => d.IconSize, v => d.IconSize = v, v => $"{v:0} px"),
+            new SliderRow(Strings.SetMagnify, Strings.SetMagnifyHint, 1, 3, () => d.Magnify, v => d.Magnify = v, v => $"{v:0.00}×"),
+            new SliderRow(Strings.SetMagnifyRange, Strings.SetMagnifyRangeHint, 1, 8, () => d.MagnifyRange, v => d.MagnifyRange = v, Strings.IconWidths),
+            new SliderRow(Strings.SetGap, Strings.SetGapHint, 0, 64, () => d.Gap, v => d.Gap = v, v => $"{v:0} px"),
+            new SliderRow(Strings.SetDockWidth, Strings.SetDockWidthHint, 0, MathF.Floor(Ctx.Width / S), () => d.Width, v => d.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
+            new SliderRow(Strings.SetDockTall, Strings.SetDockTallHint, 0, 400, () => d.Height, v => d.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
+            // Up to the top of the screen; past a little way up the Dock floats over windows instead of keeping room.
+            new SliderRow(Strings.SetBottom, Strings.SetBottomHint, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => d.BottomMargin, v => d.BottomMargin = v, v => $"{v:0} px"),
+            new HeaderRow(Strings.HeadIcons),
+            new ToggleRow(Strings.SetSystemIcons, Strings.SetSystemIconsHint, () => d.SystemIcons, v => d.SystemIcons = v),
+            new ToggleRow(Strings.SetLabels, Strings.SetLabelsHint, () => d.Labels, v => d.Labels = v),
+            new ToggleRow(Strings.SetTrayLine, Strings.SetTrayLineHint, () => d.TrayLine, v => d.TrayLine = v),
+            new ToggleRow(Strings.SetDockBounce, Strings.SetDockBounceHint, () => d.Bounce, v => d.Bounce = v),
+            new ToggleRow(Strings.SetLaunchers, Strings.SetLaunchersHint, () => d.LaunchSection, v => d.LaunchSection = v),
+        ]);
+        return rows;
+    }
 
+    /// <summary>The glass's look, the Dynamic Island, the system (taskbar, starting with Windows, language), and what GlassDock is.</summary>
+    List<Row> GeneralRows() =>
+    [
+        new HeaderRow(Strings.SecAppearance),
+        new SliderRow(Strings.SetScale, Strings.SetScaleHint, 0.75f, 1.75f, () => C.Appearance.Scale, v => C.Appearance.Scale = v, v => $"{v * 100:0}%"),
+        new SliderRow(Strings.SetClarity, Strings.SetClarityHint, 0, 1, () => C.Appearance.Clarity, v => C.Appearance.Clarity = v, v => $"{v * 100:0}%"),
+        new SliderRow(Strings.SetReflection, Strings.SetReflectionHint, 0, 2.5f, () => C.Appearance.Reflection, v => C.Appearance.Reflection = v, v => $"{v:0.00}"),
+        new HeaderRow(Strings.HeadIsland),
+        new ToggleRow(Strings.SetIsland, Strings.SetIslandHint, () => C.Appearance.Island, v => C.Appearance.Island = v),
+        new ToggleRow(Strings.SetIslandAlways, Strings.SetIslandAlwaysHint, () => C.Appearance.IslandAlways, v => C.Appearance.IslandAlways = v),
+        new ButtonRow(Strings.SetIslandHome, Strings.SetIslandHomeHint, Strings.IslandToCenter, () => { C.Appearance.IslandX = 0; C.Appearance.IslandY = 0; Changed(true); }),
+        new HeaderRow(Strings.SecSystem),
+        new ToggleRow(Strings.SetHideTaskbar, Strings.SetHideTaskbarHint, () => C.HideTaskbar, v => C.HideTaskbar = v),
+        new ToggleRow(Strings.SetAutostart, Strings.SetAutostartHint, () => Autostart.Enabled, v => Autostart.Enabled = v),
+        .. LanguageRows(),
+        new HeaderRow(Strings.SecAbout),
+        new ButtonRow(Strings.AboutTitle, Strings.AboutHint, Strings.OpenHomepage, () => AppLauncher.Open("https://github.com/kkssddss/GlassDock")),
+        new ButtonRow(Strings.AboutProblem, Strings.AboutProblemHint, Strings.OpenFolder, () => AppLauncher.Open(Log.Dir)),
+    ];
+
+    static float Snap(float v, float step) => MathF.Round(v / step) * step;
 
     /// <summary>The language, when there's more than English to choose from; changing it starts GlassDock again in it.</summary>
     IEnumerable<Row> LanguageRows()
@@ -188,16 +221,7 @@ public sealed class SettingsWindow : ShellPart
 
     static readonly string[] Languages = ["auto", "zh", "en"];
     static readonly string[] Critters = ["all", "king", "penguin", "yeti", "bigyeti", "none"];
-    static readonly string[] DockStyles = ["glass", "ice", "aquarium"];
     static readonly string[] CritterActions = ["mix", "walk", "roll", "dance"];
-
-    /// <summary>A choice's segmented control: wider when it has more options.</summary>
-    Box ChoiceBox(int row, int options)
-    {
-        var ctl = Control(row);
-        float w = MathF.Min(ctl.W, MathF.Max(140, options * 50) * S);
-        return new Box(ctl.Right - w, ctl.Y, w, 30 * S);
-    }
 
     // ---------- drawing ----------
 
@@ -244,14 +268,24 @@ public sealed class SettingsWindow : ShellPart
         }
 
         var rows = Rows();
+        scroll = Math.Clamp(scroll, 0, MaxScroll(rows));   // a page can get shorter (a switch hides rows)
+        var pane = Pane;
+        c.Context.PushAxisAlignedClip(new Vortice.RawRectF(pane.X, pane.Y, pane.Right, pane.Bottom), AntialiasMode.Aliased);
         for (int i = 0; i < rows.Count; i++)
         {
-            var r = RowBox(i);
+            var r = RowBox(rows, i);
+            if (r.Bottom < pane.Y || r.Y > pane.Bottom) continue;
             var row = rows[i];
+            if (row is HeaderRow)
+            {
+                c.Text(row.Label, r.X, r.Y + 10 * S, r.W, 20 * S, 12 * S, Ink.Secondary, FontWeight.SemiBold);
+                c.Line(new Vector2(r.X, r.Bottom - 3 * S), new Vector2(r.Right, r.Bottom - 3 * S), new Color4(1, 1, 1, 0.14f), 1 * S);
+                continue;
+            }
             c.Text(row.Label, r.X, r.Y + 6 * S, r.W * 0.46f, 22 * S, 13.5f * S, Ink.Primary);
             if (row.Hint is not null)
                 c.Text(row.Hint, r.X, r.Y + 28 * S, row is ButtonRow ? r.W * 0.6f : r.W * 0.46f, 18 * S, 11 * S, Ink.Secondary);
-            var ctl = Control(i);
+            var ctl = Control(rows, i);
             switch (row)
             {
                 case SliderRow s:
@@ -265,7 +299,7 @@ public sealed class SettingsWindow : ShellPart
                     Switch(c, new Box(ctl.Right - 52 * S, ctl.Y, 52 * S, 30 * S), t.Get());
                     break;
                 case ChoiceRow ch:
-                    Widgets.Segmented(c, ChoiceBox(i, ch.Options.Length), ch.Options, ch.Get(), S);
+                    Widgets.Segmented(c, ChoiceBox(rows, i, ch.Options.Length), ch.Options, ch.Get(), S);
                     break;
                 case ButtonRow btn:
                 {
@@ -275,6 +309,16 @@ public sealed class SettingsWindow : ShellPart
                     break;
                 }
             }
+        }
+        c.Context.PopAxisAlignedClip();
+
+        // A thin bar at the page's right edge when it scrolls: how much there is and where this is.
+        float max = MaxScroll(rows);
+        if (max > 0)
+        {
+            float track = pane.H - 16 * S, thumb = MathF.Max(30 * S, track * pane.H / PageHeight(rows));
+            float y = pane.Y + 8 * S + (track - thumb) * scroll / max;
+            c.FillRoundRect(pane.Right - 7 * S, y, 3 * S, thumb, 1.5f * S, new Color4(1, 1, 1, 0.35f));
         }
 
         c.DarkInk = false;
@@ -314,11 +358,14 @@ public sealed class SettingsWindow : ShellPart
         Ctx.Store.Save();
     }
 
-    int RowAt(Vector2 p)
+    int RowAt(List<Row> rows, Vector2 p)
     {
-        var rows = Rows();
+        if (!Pane.Contains(p)) return -1;
         for (int i = 0; i < rows.Count; i++)
-            if (Control(i).Inflate(6 * S).Contains(p) || (rows[i] is ToggleRow && RowBox(i).Contains(p))) return i;
+        {
+            if (rows[i] is HeaderRow || !OnPage(RowBox(rows, i))) continue;
+            if (Control(rows, i).Inflate(6 * S).Contains(p) || (rows[i] is ToggleRow && RowBox(rows, i).Contains(p))) return i;
+        }
         return -1;
     }
 
@@ -326,7 +373,7 @@ public sealed class SettingsWindow : ShellPart
     {
         if (moving) { offset += p - moveStart; moveStart = p; Dirty = true; return; }
         if (dragRow >= 0) { SetSlider(dragRow, p); return; }
-        int row = RowAt(p);
+        int row = RowAt(Rows(), p);
         int sec = -1;
         for (int i = 0; i < SectionNames.Length; i++) if (SectionBox(i).Contains(p)) sec = i;
         bool close = CloseBox.Contains(p);
@@ -341,18 +388,30 @@ public sealed class SettingsWindow : ShellPart
         Dirty = true;
     }
 
+    public override void OnWheel(Vector2 p, int delta)
+    {
+        if (!Pane.Contains(p) || dragRow >= 0) return;
+        float next = Math.Clamp(scroll - delta / 120f * 60 * S, 0, MaxScroll(Rows()));
+        if (next == scroll) return;
+        scroll = next;
+        hover = (RowAt(Rows(), p), 0);
+        Dirty = true;
+    }
+
     public override bool OnPointerDown(Vector2 p)
     {
         if (TitleBar.Contains(p)) { moving = true; moveStart = p; return true; }
-        int row = RowAt(p);
-        if (row >= 0 && Rows()[row] is SliderRow) { dragRow = row; SetSlider(row, p); return true; }
+        var rows = Rows();
+        int row = RowAt(rows, p);
+        if (row >= 0 && rows[row] is SliderRow) { dragRow = row; SetSlider(row, p); return true; }
         return false;
     }
 
     void SetSlider(int row, Vector2 p)
     {
-        if (Rows()[row] is not SliderRow s) return;
-        var ctl = Control(row);
+        var rows = Rows();
+        if (row >= rows.Count || rows[row] is not SliderRow s) return;
+        var ctl = Control(rows, row);
         var track = new Box(ctl.X, ctl.Y, ctl.W - 70 * S, ctl.H);
         s.Set(s.Min + Widgets.ValueAt(track, p) * (s.Max - s.Min));
         Changed(false);
@@ -364,15 +423,16 @@ public sealed class SettingsWindow : ShellPart
         if (dragRow >= 0) { dragRow = -1; Changed(true); return; }
         if (CloseBox.Contains(p)) { Close(); return; }
         for (int i = 0; i < SectionNames.Length; i++)
-            if (SectionBox(i).Contains(p)) { section = (Section)i; hover = (-1, 0); Dirty = true; return; }
-        int row = RowAt(p);
+            if (SectionBox(i).Contains(p)) { ShowSection(i); return; }
+        var rows = Rows();
+        int row = RowAt(rows, p);
         if (row < 0) return;
-        switch (Rows()[row])
+        switch (rows[row])
         {
             case ToggleRow t: t.Set(!t.Get()); Changed(true); break;
             case ChoiceRow ch:
             {
-                var b = ChoiceBox(row, ch.Options.Length);
+                var b = ChoiceBox(rows, row, ch.Options.Length);
                 int i = (int)MathF.Floor((p.X - b.X) / (b.W / ch.Options.Length));
                 if (i >= 0 && i < ch.Options.Length) { ch.Set(i); Changed(true); }
                 break;

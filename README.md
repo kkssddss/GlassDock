@@ -51,6 +51,7 @@ Rendered offscreen with built-in Windows apps and plain names (no personal data)
     Ctrl+click cycles through its windows.
   - Drop files on an app to open them with it.
   - An app that asks for attention (a new message) bounces and glows until you look.
+  - Right-click Start for lock, sleep, sign out, restart and shut down.
   - Right-click shows the app's jump list: its tasks (Chrome's *New window*, for example)
     and its recent files and folders. These are read from Windows' own lists only when
     the menu opens.
@@ -60,38 +61,38 @@ Rendered offscreen with built-in Windows apps and plain names (no personal data)
 - **Desktop folders**: the desktop's files, sorted by type into a few folders. They live
   in the Dock, or on the desktop like Fences. Rest the pointer on a folder and it opens
   as a tree.
-- **Placement**: drag the Dock anywhere, set its width and height, and change its style
-  from the Dock controls icon.
+- **Placement**: drag the Dock anywhere and set its width and height.
+- **Dock controls icon**: a small panel with the style, icon size, magnification and height,
+  and a link to the rest of the Dock's settings.
 - **Icon and text colors follow what's behind the Dock.**
 - **Styles**:
   - **Glass**: a clear liquid glass slab.
   - **Ice**: a thin sheet of clear blue glass under the icons with snow on it. Penguins
-    and yetis walk, slide and roll across it.
+    and yetis can walk, slide and roll across it.
+  - **Classic**: a frosted glass shelf in perspective, like the Mac OS X Leopard Dock, with the
+    icons reflected in it and a blue light under each running app.
   - **Aquarium**: a fish tank behind the Dock, with adjustable height.
 
 ### Top right
 
 - **Status**: CPU / GPU, the time, the battery on a laptop, microphone / camera dots,
-  and the Control Center switch.
-- **Clock panel**:
-  - Month calendar.
-  - Weather and air quality ([Open-Meteo](https://open-meteo.com)).
-  - World clock.
-  - Today's events from any `.ics` link, such as Google Calendar's private address.
-  - A calculator.
+  and the Control Center switch. Rest the pointer on the time for the date, the weather
+  and another city's time.
+- **Clock panel**: weather and air quality ([Open-Meteo](https://open-meteo.com)), and a world clock.
 - **Control Center**:
   - Speaker and microphone volume, mute and device.
   - Monitor brightness over DDC/CI.
   - Screen color: a warm white like True Tone, and Night Shift.
   - Color controls on NVIDIA GPUs.
+  - A power button: lock, sleep, sign out, restart, shut down.
 - **System panel**: CPU per core, GPU usage / temperature / VRAM, memory, network, disk.
 
 ### More
 
 - **Launchpad**: every app on a full-screen frosted page; just type to search.
 - **Task view**: every window flies into a grid of live thumbnails, like Mission Control.
-- **Settings window**: every change applies immediately and is saved to
-  `%APPDATA%\GlassDock\config.json`.
+- **Settings window**: four pages (Dock, Desktop, Time & weather, General); every change
+  applies immediately and is saved to `%APPDATA%\GlassDock\config.json`.
 - **Screenshots**:
   - GlassDock's windows are left out of screen capture, so the glass never refracts itself.
   - They still appear in screenshots: the usual screenshot keys are watched and let them

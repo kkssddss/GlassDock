@@ -37,6 +37,7 @@ public sealed unsafe class ShellHost : IDisposable
     readonly ClockPanel clockPanel;
     readonly ControlCenter controlCenter;
     readonly SystemPanel systemPanel;
+    readonly DockQuick dockQuick;
     readonly TrayPopup trayPopup;
     readonly IceScene animals;
     /// <summary>The message the shell hook's events come in as (see <see cref="Dock.Alert"/>).</summary>
@@ -63,6 +64,7 @@ public sealed unsafe class ShellHost : IDisposable
     readonly List<GlassShape> shapes = [];
 
     bool running = true, hiddenForFullscreen, explorerSaysFullscreen, needRestack;
+    nint explorerFullscreenWindow;   // the window in front when Explorer said a full-screen app was
     GlassWindow? captured;
     string? autoClosed;
     double autoClosedAt;
@@ -104,7 +106,6 @@ public sealed unsafe class ShellHost : IDisposable
             Store = store,
             Icons = icons,
             Weather = new Weather(store),
-            Calendar = new CalendarFeed(store),
             Origin = (monitorRect.Left, monitorRect.Top),
         };
         ctx.Display = new DisplayControl(monitor, deviceName);
@@ -130,6 +131,7 @@ public sealed unsafe class ShellHost : IDisposable
         clockPanel = new ClockPanel(ctx);
         controlCenter = new ControlCenter(ctx);
         systemPanel = new SystemPanel(ctx);
+        dockQuick = new DockQuick(ctx, dock);
         trayPopup = new TrayPopup(ctx, dock);
         animals = new IceScene(ctx, dock);
         tank = new Tank(ctx, dock);
@@ -147,7 +149,7 @@ public sealed unsafe class ShellHost : IDisposable
         // The host closes the menu (giving the keyboard back to the window it came from), then acts.
         menu.Chosen = action => { CloseMenu(giveBackFocus: true); action?.Invoke(); };
         ctx.OpenSettings = settings.Open;
-        ctx.OpenDockSettings = () => { settings.ShowSection(SettingsWindow.Page.DockStyle); settings.Open(); };
+        ctx.OpenDockSettings = () => { settings.ShowSection(SettingsWindow.Page.Dock); settings.Open(); };
         ctx.Restart = () =>
         {
             try
@@ -157,11 +159,7 @@ public sealed unsafe class ShellHost : IDisposable
             }
             catch (Exception e) { Log.Write("restart: " + e.Message); }
         };
-        ctx.ToggleDockControls = () =>
-        {
-            if (settings.IsOpen && settings.SectionIndex == SettingsWindow.Page.DockStyle) settings.Close();
-            else { settings.ShowSection(SettingsWindow.Page.DockStyle); settings.Open(); }
-        };
+        ctx.ToggleDockControls = () => TogglePanel("dock");   // a few quick controls; the full page is a click further
         ctx.OpenDesktopSettings = () => { settings.ShowSection(SettingsWindow.Page.Desktop); settings.Open(); };
         ctx.DockReserved = dock.ReservedHeight;
         media.Start();
@@ -169,7 +167,7 @@ public sealed unsafe class ShellHost : IDisposable
         GlassWindow.Handler = OnMessage;
         var origin = (monitorRect.Left, monitorRect.Top);
         // Bottom to top: this list is also the z-order (see the restack in Run).
-        foreach (ShellPart part in new ShellPart[] { desktopFolders, launchpad, overview, bar, island, tank, dock, animals, preview, clockPanel, controlCenter, systemPanel, trayPopup, folderPopup, settings, menu })
+        foreach (ShellPart part in new ShellPart[] { desktopFolders, launchpad, overview, bar, island, tank, dock, animals, preview, clockPanel, controlCenter, systemPanel, trayPopup, dockQuick, folderPopup, settings, menu })
             windows.Add(new GlassWindow(gpu, part, origin));
         barWindow = windows.First(w => w.Part == bar);
         dockWindow = windows.First(w => w.Part == dock);
@@ -247,7 +245,7 @@ public sealed unsafe class ShellHost : IDisposable
     public int Run()
     {
         double last = 0, lastCursorRender = 0, nextBrightness = 0, nextPrivacy = 0, nextConfig = 0, nextApps = 0, nextStats = 0, nextEnforce = 0, nextFullscreen = 0, lastFreshRender = -1;   // -1: the first capture comes at once
-        int weatherVersion = -1, calendarVersion = -1, minute = -1;
+        int weatherVersion = -1, minute = -1;
         Win32.GetCursorPos(out var lastCursor);
 
         while (running)
@@ -326,11 +324,9 @@ public sealed unsafe class ShellHost : IDisposable
             if (now >= nextFullscreen) { nextFullscreen = now + 0.5; UpdateFullscreen(); }
 
             ctx.Weather.Tick();
-            ctx.Calendar.Tick();
-            if (ctx.Weather.Version != weatherVersion || ctx.Calendar.Version != calendarVersion)
+            if (ctx.Weather.Version != weatherVersion)
             {
                 weatherVersion = ctx.Weather.Version;
-                calendarVersion = ctx.Calendar.Version;
                 clockPanel.Dirty = true;
             }
             if (icons.Pump()) foreach (var w in windows) w.Part.Dirty = true;
@@ -559,10 +555,21 @@ public sealed unsafe class ShellHost : IDisposable
         // Explorer also calls our own full-screen pages (All apps, Task view) a full-screen
         // app; only someone else's window in front counts, or opening them would close them.
         if (screenshotUntil > 0) return;   // a screenshot tool's full-screen overlay is not a game
-        bool oursInFront = GlassWindow.IsOurs(Win32.GetForegroundWindow());
-        bool full = !oursInFront && (explorerSaysFullscreen || WindowOps.ForegroundIsFullscreen(monitorRect, GlassWindow.IsOurs));
+        nint front = Win32.GetForegroundWindow();
+        string cls = front == 0 ? "" : Win32.ClassName(front);
+        // While Alt+Tab or Task view is up, nothing changes: the window it switches to decides.
+        if (WindowOps.IsSwitcher(cls)) return;
+        bool oursInFront = GlassWindow.IsOurs(front);
+        // Explorer's word holds for the window that was in front when it said so: its "no longer" can go
+        // missing (around Alt+Tab), which used to leave the Dock hidden behind an ordinary window.
+        bool explorerSays = explorerSaysFullscreen && front == explorerFullscreenWindow;
+        bool full = !oursInFront && (explorerSays || WindowOps.CoversMonitor(front, monitorRect, GlassWindow.IsOurs));
         if (full == hiddenForFullscreen) return;
         hiddenForFullscreen = full;
+        Win32.GetWindowThreadProcessId(front, out uint pid);
+        Log.Write(full
+            ? $"full screen in front ({cls}, {Path.GetFileNameWithoutExtension(Win32.ProcessPath(pid) ?? "?")}{(explorerSays ? ", by Explorer" : "")}): Dock hidden"
+            : "full screen gone: Dock back");
         screenshots.Enabled = !full;   // no keyboard hook at all while a game is full-screen
         if (full) { SetPanel(null); folderPopup.Close(); }
         bar.Dirty = dock.Dirty = true;
@@ -581,6 +588,7 @@ public sealed unsafe class ShellHost : IDisposable
             case "apps": launchpad.Close(); break;
             case "tasks": overview.Close(); break;
             case "tray": trayPopup.Close(); break;
+            case "dock": dockQuick.Close(); break;
         }
         ctx.OpenPanel = name;
         switch (name)
@@ -591,6 +599,7 @@ public sealed unsafe class ShellHost : IDisposable
             case "apps": launchpad.Open(); break;
             case "tasks": overview.Open(); break;
             case "tray": trayPopup.Open(); break;
+            case "dock": dockQuick.Open(); break;
         }
         dock.Dirty = true;   // the tray icon shows whether it's open
         needRestack = name is not null;
@@ -617,6 +626,7 @@ public sealed unsafe class ShellHost : IDisposable
         Launchpad => "apps",
         TaskOverview => "tasks",
         TrayPopup => "tray",
+        DockQuick => "dock",
         _ => null,
     };
 
@@ -794,7 +804,13 @@ public sealed unsafe class ShellHost : IDisposable
                 return null;
             case AppBar.CallbackMessage:
                 if (wParam == 1) ReserveSpace(force: true);                              // ABN_POSCHANGED
-                else if (wParam == 2) explorerSaysFullscreen = lParam != 0;   // ABN_FULLSCREENAPP
+                else if (wParam == 2)   // ABN_FULLSCREENAPP: about the window in front now (not Alt+Tab's, nor ours)
+                {
+                    explorerSaysFullscreen = lParam != 0;
+                    nint front = Win32.GetForegroundWindow();
+                    string cls = front == 0 ? "" : Win32.ClassName(front);
+                    explorerFullscreenWindow = explorerSaysFullscreen && !GlassWindow.IsOurs(front) && !WindowOps.IsShell(cls) && !WindowOps.IsSwitcher(cls) ? front : 0;
+                }
                 return 0;
             case WM_DROPFILES when part == dock:
             {

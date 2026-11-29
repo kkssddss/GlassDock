@@ -46,7 +46,9 @@ public static class AppLauncher
             return;
         }
         nint fg = Win32.GetForegroundWindow();
-        if (windows.Contains(fg))
+        // In front: minimize it. (Not when that window is minimized already: Windows can go on calling a window
+        // it just minimized the one in front, and the click would only minimize it again.)
+        if (windows.Contains(fg) && !Win32.IsIconic(fg))
         {
             foreach (var w in windows) Win32.ShowWindow(w, Win32.SW_MINIMIZE);
             return;

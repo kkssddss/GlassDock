@@ -56,8 +56,6 @@ public static partial class Strings
     static string Time(DateTime t) => Use24h ? t.ToString("HH:mm")
         : Chinese ? (t.Hour < 12 ? Z("Am") : Z("Pm")) + (t.Hour % 12 == 0 ? 12 : t.Hour % 12) + t.ToString(":mm")
         : (t.Hour % 12 == 0 ? 12 : t.Hour % 12) + t.ToString(":mm") + (t.Hour < 12 ? " AM" : " PM");
-    public static string MonthTitle(int year, int month) => Chinese ? Z("MonthTitle", year, month) : $"{MonthLongEn[month - 1]} {year}";
-    public static string WeekdayShort(int day) => Chinese ? WeekZh[day] : WeekEn[day][..1];
     public static string Weekday(DayOfWeek d) => Chinese ? Z("WeekPrefix") + WeekZh[(int)d] : WeekEn[(int)d];
     public static string Time24(DateTime t) => t.ToString("HH:mm");
     /// <summary>Just the time ("13:28"), for the status block and the big clock in All apps.</summary>
@@ -74,9 +72,6 @@ public static partial class Strings
     public static string Weather => T("Weather", "Weather");
     public static string WeatherLoading => T("WeatherLoading", "Getting the weather…");
     public static string WeatherFailed => T("WeatherFailed", "Couldn't get the weather. Retrying soon.");
-    public static string Today => T("Today", "Today");
-    public static string NoEvents => T("NoEvents", "Nothing scheduled today");
-    public static string AllDay => T("AllDay", "All day");
     public static string Tomorrow => T("Tomorrow", "Tomorrow");
     public static string RainChance(int p) => T("RainChance", $"{p}% chance of rain", p);
     public static string AirQuality => T("AirQuality", "Air quality");
@@ -222,16 +217,6 @@ public static partial class Strings
     public static string TypeCity => T("TypeCity", "Type a city, press Enter");
     public static string CityNotFound => T("CityNotFound", "City not found");
     public static string RemoveCity => T("RemoveCity", "Remove this city");
-    public static string AddCalendar => T("AddCalendar", "Add a Google calendar");
-    public static string PasteCalendar => T("PasteCalendar", "Paste it here (Ctrl+V), press Enter");
-    public static string AddCalendarHint => T("AddCalendarHint", "Click + to add a Google calendar (no sign-in)");
-    public static string CalendarStep1 => T("CalendarStep1", "No sign-in. 1. Open Google Calendar settings, pick your calendar");
-    public static string CalendarStep2 => T("CalendarStep2", "2. Find \"Secret address in iCal format\", copy it");
-    public static string CalendarStep3 => T("CalendarStep3", "3. Paste it in the box below, press Enter");
-    public static string OpenGoogleCalendar => T("OpenGoogleCalendar", "Open Google Calendar settings");
-    public static string Calculator => T("Calculator", "Calculator");
-    public static string BadCalendarLink => T("BadCalendarLink", "That isn't a calendar link (https://… .ics)");
-    public static string RemoveCalendars => T("RemoveCalendars", "Remove all calendars");
     public static string TimerDone => T("TimerDone", "Timer done");
     public static string Muted => T("Muted", "Muted");
     public static string Unmuted => T("Unmuted", "Sound on");
@@ -242,10 +227,6 @@ public static partial class Strings
     // ---- settings window ----
     public static string SettingsTitle => T("SettingsTitle", "GlassDock settings");
     public static string SecAppearance => T("SecAppearance", "Appearance");
-    public static string SecDockStyle => T("SecDockStyle", "Dock style");
-    public static string SecDockSize => T("SecDockSize", "Dock size & place");
-    public static string SecDockIcons => T("SecDockIcons", "Dock icons");
-    public static string SecTimeStatus => T("SecTimeStatus", "Time & status");
     public static string SetBarTint => T("SetBarTint", "Its glass, on its own");
     public static string SetBarTintHint => T("SetBarTintHint", "How dark its glass is when it isn't in the Dock");
     public static string SetIslandAlways => T("SetIslandAlways", "Always show the island");
@@ -335,7 +316,7 @@ public static partial class Strings
     public static string RemoveFromTray => T("RemoveFromTray", "Remove from the tray");
     public static string DockSettings => T("DockSettings", "Dock settings…");
     public static string DockToBottom => T("DockToBottom", "Put the Dock back at the bottom");
-    public static string SetIsland => T("SetIsland", "Dynamic Island");
+    public static string SetIsland => T("SetIsland", "Show the Dynamic Island");
     public static string SetIslandHint => T("SetIslandHint", "Off by default; on: a glass ball at the top");
     public static string SecDesktop => T("SecDesktop", "Desktop");
     public static string SetDesktopGroups => T("SetDesktopGroups", "Group desktop files");
@@ -367,8 +348,8 @@ public static partial class Strings
     public static string StatusToDock => T("StatusToDock", "Put the status bar in the Dock");
     public static string StatusOut => T("StatusOut", "Take the status bar out of the Dock");
     public static string SetDockStyle => T("SetDockStyle", "Dock style");
-    public static string SetDockStyleHint => T("SetDockStyleHint", "Ice: snow and the animals on it; Aquarium: the sea behind the Dock");
-    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Ice", "Aquarium"];
+    public static string SetDockStyleHint => T("SetDockStyleHint", "Ice: snow and animals; Classic: a 3D glass shelf like the old Mac; Aquarium: a fish tank");
+    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Ice", "Classic", "Aquarium"];
     public static string NewLauncher => T("NewLauncher", "New one-click launch…");
     public static string LauncherOpenAll => T("LauncherOpenAll", "Open them all");
     public static string LauncherChooseApps => T("LauncherChooseApps", "Choose apps…");
@@ -398,9 +379,27 @@ public static partial class Strings
     public static string GroupOther => T("GroupOther", "Other");
     public static string StatusHome => T("StatusHome", "Put the status bar back at the top right");
     public static string SetAutostartHint => T("SetAutostartHint", "Opens GlassDock when you sign in");
-    public static string AboutText => T("AboutText", "GlassDock preview · a liquid glass desktop for Windows");
-    public static string OpenFile => T("OpenFile", "Open settings file");
     public static string OpenFolder => T("OpenFolder", "Open log folder");
+    // The Settings window's pages and headings.
+    public static string SecDock => T("SecDock", "Dock");
+    public static string SecTime => T("SecTime", "Time & weather");
+    public static string SecGeneral => T("SecGeneral", "General");
+    public static string HeadStyle => T("HeadStyle", "Style");
+    public static string HeadSize => T("HeadSize", "Size & position");
+    public static string HeadIcons => T("HeadIcons", "Icons");
+    public static string HeadIsland => T("HeadIsland", "Dynamic Island");
+    public static string AboutTitle => T("AboutTitle", "GlassDock preview");
+    public static string AboutHint => T("AboutHint", "A Mac-like liquid glass Dock and desktop for Windows");
+    public static string OpenHomepage => T("OpenHomepage", "Project page");
+    public static string AboutProblem => T("AboutProblem", "If something goes wrong");
+    public static string AboutProblemHint => T("AboutProblemHint", "The log says what went wrong: send it to the developer");
+    public static string MoreDockSettings => T("MoreDockSettings", "More Dock settings…");
+    // The power menu (the Control Center's power button, right-clicking Start).
+    public static string PowerLock => T("PowerLock", "Lock");
+    public static string PowerSleep => T("PowerSleep", "Sleep");
+    public static string PowerSignOut => T("PowerSignOut", "Sign out");
+    public static string PowerRestart => T("PowerRestart", "Restart");
+    public static string PowerShutDown => T("PowerShutDown", "Shut down");
     public static string SetLanguage => T("SetLanguage", "Language");
     public static string SetLanguageHint => T("SetLanguageHint", "GlassDock starts again in the new language");
     /// <summary>Automatic, then each language in its own words.</summary>
