@@ -14,7 +14,7 @@ namespace GlassDock.Shell.Parts;
 /// </summary>
 public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
 {
-    enum Hit { None, Style, Slider, More }
+    enum Hit { None, Style, Tone, Slider, More }
 
     sealed record Slider(string Label, float Min, float Max, Func<float> Get, Action<float> Set, Func<float, string> Format);
 
@@ -42,7 +42,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
         get
         {
             if (held is { } h) return h;
-            float w = 320 * S, height = (78 + 12 + 16 + SliderCount * 50 + 12 + 44) * S;
+            float w = 320 * S, height = ((Soft ? 118 : 78) + 12 + 16 + SliderCount * 50 + 12 + 44) * S;
             var icon = dock.ControlBox;
             float x = Math.Clamp(icon.CenterX - w / 2, 10 * S, Ctx.Width - w - 10 * S);
             return new Box(x, MathF.Max(10 * S, dock.DockTop - 14 * S - height), w, height);
@@ -50,7 +50,10 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     }
     protected override bool FromBottom => true;
 
-    Box StyleTile => new(Content.X, Content.Y, Content.W, 78 * S);
+    /// <summary>The styles, and in the soft style its tone under them.</summary>
+    Box StyleTile => new(Content.X, Content.Y, Content.W, (Soft ? 118 : 78) * S);
+    bool Soft => D.Style == "soft";
+    Box ToneBox => new(StyleTile.X + 14 * S, StyleTile.Y + 76 * S, StyleTile.W - 28 * S, 30 * S);
     Box SliderTile => new(Content.X, StyleTile.Bottom + 12 * S, Content.W, (16 + SliderCount * 50) * S);
     Box MoreTile => new(Content.X, SliderTile.Bottom + 12 * S, Content.W, 44 * S);
     Box StyleBox => new(StyleTile.X + 14 * S, StyleTile.Y + 36 * S, StyleTile.W - 28 * S, 30 * S);
@@ -71,6 +74,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
         var st = StyleTile;
         c.Text(Strings.SetDockStyle, st.X + pad, st.Y + pad - 4 * S, st.W - 2 * pad, 20 * S, 12 * S, Ink.Secondary, FontWeight.SemiBold);
         Widgets.Segmented(c, StyleBox, Strings.DockStyleNames, Math.Max(0, Array.IndexOf(Dock.Styles, D.Style)), S);
+        if (Soft) Widgets.Segmented(c, ToneBox, Strings.SoftTones, D.SoftTone == "dark" ? 1 : 0, S);
 
         var sliders = Sliders;
         for (int i = 0; i < sliders.Length; i++)
@@ -93,6 +97,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     (Hit, int) HitTest(Vector2 p)
     {
         if (StyleBox.Contains(p)) return (Hit.Style, Math.Clamp((int)((p.X - StyleBox.X) / (StyleBox.W / Dock.Styles.Length)), 0, Dock.Styles.Length - 1));
+        if (Soft && ToneBox.Contains(p)) return (Hit.Tone, p.X < ToneBox.CenterX ? 0 : 1);
         for (int i = 0; i < SliderCount; i++)
             if (Track(i).Inflate(6 * S).Contains(p)) return (Hit.Slider, i);
         if (MoreTile.Contains(p)) return (Hit.More, 0);
@@ -149,6 +154,11 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
             case Hit.Style:
                 if (D.Style == Dock.Styles[i]) break;
                 D.Style = Dock.Styles[i];
+                Ctx.ApplySettings(true);
+                Ctx.Store.Save();
+                break;
+            case Hit.Tone:
+                D.SoftTone = i == 1 ? "dark" : "light";
                 Ctx.ApplySettings(true);
                 Ctx.Store.Save();
                 break;

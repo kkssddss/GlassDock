@@ -106,6 +106,10 @@ public sealed class DockSettings
     public float Height { get; set; }
     /// <summary>In a Dock taller than its icons need: how far up they sit (with the line under them), pixels at 100%.</summary>
     public float IconRise { get; set; }
+    /// <summary>The soft style's tone: "light" (a light grey) or "dark" (easier on the eyes over a dark wallpaper).</summary>
+    public string SoftTone { get; set; } = "light";
+    /// <summary>The soft style's depth: how strongly things rise out of the surface (1 = as designed, 0 = flat).</summary>
+    public float SoftDepth { get; set; } = 1;
     public bool Labels { get; set; } = true;
     public bool SystemIcons { get; set; } = true;
     /// <summary>Taskbar-pinned apps (exe paths) removed from the Dock; they still show while running.</summary>

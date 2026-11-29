@@ -85,6 +85,7 @@ public sealed unsafe class ShellHost : IDisposable
         GlassStyle.Clarity = store.Config.Appearance.Clarity;
         GlassStyle.Reflection = store.Config.Appearance.Reflection;
         Strings.Use24h = store.Config.Appearance.Clock24h;
+        SoftUI.Use(store.Config.Dock);
 
         if (store.Config.HideTaskbar) { TaskbarHider.Hide(); taskbarHidden = true; }
         ApplyDesktopIcons(store.Config);
@@ -215,6 +216,7 @@ public sealed unsafe class ShellHost : IDisposable
         GlassStyle.Clarity = Math.Clamp(c.Appearance.Clarity, 0, 1);
         GlassStyle.Reflection = Math.Clamp(c.Appearance.Reflection, 0, 3);
         Strings.Use24h = c.Appearance.Clock24h;
+        SoftUI.Use(c.Dock);
         ctx.S = dpiScale * Math.Clamp(c.Appearance.Scale, 0.5f, 3f);
         dock.Refresh();
         if (full)

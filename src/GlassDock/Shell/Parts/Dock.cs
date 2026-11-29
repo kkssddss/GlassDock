@@ -450,16 +450,21 @@ public sealed class Dock : ShellPart
             // The window region takes clicks and also clips drawing, so it covers what is drawn
             // (the Dock, the ice and the animals, a magnified or bouncing icon) and nothing
             // more: clicks anywhere else go to the windows behind.
-            yield return dock.Inflate((Soft ? 22 : 4) * S);   // the soft slab's shadows reach further
+            // In the soft style everything also has its soft shadows round it, which the region mustn't cut off
+            // (cut, they showed as grey rectangles).
+            float shadow = Soft ? 16 * S : 0;
+            yield return dock.Inflate(Soft ? shadow : 4 * S);
             if (Iced)
                 foreach (var area in rink.IceCovered) yield return area;
             for (int i = 0; i < slots.Count; i++)
             {
-                if (slots[i].Scale.Value > 1.02f) yield return IconBox(i);
-                if (MathF.Abs(slots[i].Bounce.Value) > 0.003f) yield return IconBox(i).Offset(0, slots[i].Bounce.Value * Icon);
+                var icon = IconBox(i);
+                float reach = Soft ? icon.W * 0.25f : 0;   // a soft button's shadows: its offset and blur
+                if (slots[i].Scale.Value > 1.02f) yield return icon.Inflate(reach);
+                if (MathF.Abs(slots[i].Bounce.Value) > 0.003f) yield return icon.Offset(0, slots[i].Bounce.Value * Icon).Inflate(reach);
             }
-            if (ShowLabel) yield return LabelBox(hover);
-            if (TimeCard is { } card) yield return card.Inflate(2 * S);
+            if (ShowLabel) yield return LabelBox(hover).Inflate(shadow);
+            if (TimeCard is { } card) yield return card.Inflate(2 * S + shadow);
             if (dragging) yield return new Box(dragPos.X - Icon, dragPos.Y - Icon, 2 * Icon, 2 * Icon);
         }
     }
@@ -628,7 +633,7 @@ public sealed class Dock : ShellPart
     /// How light it is right behind a box of the Dock, for the colour of text and line glyphs there: the
     /// scene behind the Dock (the aquarium's sea), else the Dock's glass, else the desktop itself.
     /// </summary>
-    float LightBehind(Box box) => Soft ? 0.9f   // the soft style's slab is light grey
+    float LightBehind(Box box) => Soft ? SoftUI.Brightness   // the soft style's slab is its own colour
         : Ctx.SceneLight(box) ?? (Slab ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
 
     /// <summary>
@@ -885,7 +890,7 @@ public sealed class Dock : ShellPart
     /// clicked. The dividers are grooves.
     /// </summary>
     // On the desktop (not on its own grey, as Neumorphism has it) the slab's shadows are kept faint.
-    void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 5 * S, 14 * S, dark: 0.55f, light: 0.4f);
+    void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 3 * S, 10 * S, dark: 0.35f, light: 0.15f);
 
     void DrawSoftButton(Canvas c, Box icon, bool down)
     {

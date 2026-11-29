@@ -145,6 +145,10 @@ public sealed class SettingsWindow : ShellPart
             case "aquarium":
                 rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
                 break;
+            case "soft":
+                rows.Add(new ChoiceRow(Strings.SetSoftTone, Strings.SetSoftToneHint, Strings.SoftTones, () => d.SoftTone == "dark" ? 1 : 0, i => d.SoftTone = i == 1 ? "dark" : "light"));
+                rows.Add(new SliderRow(Strings.SetSoftDepth, Strings.SetSoftDepthHint, 0, 1.5f, () => d.SoftDepth, v => d.SoftDepth = v, v => $"{v * 100:0}%"));
+                break;
         }
         if (d.Style != "soft")   // every style but the soft one is glass (and so are its panels)
         {

@@ -164,6 +164,7 @@ public static unsafe class ShellRenderTest
                 var two = TaskbarApps.Read().Take(2).Select(a => a.Shortcut ?? a.Path).ToList();
                 store.Config.Dock.Launchers = [new LaunchGroup { Name = "Test", Apps = two }];
             }
+            SoftUI.Use(store.Config.Dock);
             var bar = new TopBar(ctx) { Strip = new Box(0, 0, w, TopBar.Height(s)) };
             var dock = new Dock(ctx);
             var tank = new Tank(ctx, dock);

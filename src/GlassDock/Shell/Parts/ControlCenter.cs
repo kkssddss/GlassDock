@@ -117,7 +117,12 @@ public sealed class ControlCenter : PanelPart
         }
     }
 
-    /// <summary>The rows of the current display tab (none until "More" is open), with their boxes.</summary>
+    /// <summary>
+    /// The rows of the current display tab (none until "More" is open), with their boxes: only what can work
+    /// right now. With HDR on the monitor locks its brightness and colours and the GPU's colour table isn't
+    /// used; in a preset (6500K, as a Mac) the monitor's red, green and blue are its own; without NVIDIA
+    /// there's no vibrance or hue; at the defaults there's nothing to restore.
+    /// </summary>
     List<Row> DisplayRows()
     {
         var rows = new List<Row>();
@@ -125,24 +130,32 @@ public sealed class ControlCenter : PanelPart
         var d = Ctx.Display;
         float x = DisplayTile0.X + Pad, w = W - 2 * Pad, y = ChannelBox.Y;
         Box Next(float h) { var b = new Box(x, y, w, h); y += h + 4 * S; return b; }
+        void Restore() { if (!AtMacDefaults) rows.Add(new Row(RowKind.Button, Target.Reset, 0, Strings.ResetColor, Next(30 * S))); }
         switch (tab)
         {
             case 0:   // the monitor itself
+                if (hdr.enabled)
+                {
+                    rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.HdrLocksMonitor, Next(22 * S)));
+                    Restore();
+                    break;
+                }
                 if (d?.Brightness is int b) rows.Add(new Row(RowKind.Thin, Target.MonitorSlider, DisplayControl.VcpBrightness, Strings.MonitorBrightness, Next(28 * S), b / 100f));
                 string[] names = [Strings.Contrast, Strings.GainRed, Strings.GainGreen, Strings.GainBlue];
+                bool gains = d?.ColorPreset is null or >= 11;   // red, green and blue are set only in the monitor's own (user) colours
                 for (int i = 0; i < MonitorCodes.Length; i++)
-                    if (d?.Monitor(MonitorCodes[i]) is int v) rows.Add(new Row(RowKind.Thin, Target.MonitorSlider, MonitorCodes[i], names[i], Next(28 * S), v / 100f));
+                    if ((i == 0 || gains) && d?.Monitor(MonitorCodes[i]) is int v) rows.Add(new Row(RowKind.Thin, Target.MonitorSlider, MonitorCodes[i], names[i], Next(28 * S), v / 100f));
                 if (d?.ColorPreset is int preset)
                 {
                     string name = Strings.ColorPresetName(preset) + (preset == DisplayControl.Preset6500K ? " · " + Strings.SameAsMac : "");
                     rows.Add(new Row(RowKind.Value, Target.None, 0, Strings.WhitePoint, Next(24 * S), Text: name));
                 }
                 if (rows.Count == 0) rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.NoDdc, Next(30 * S)));
-                else rows.Add(new Row(RowKind.Note, Target.None, 0, hdr.enabled ? Strings.HdrLocksMonitor : Strings.MonitorNote, Next(22 * S)));
-                rows.Add(new Row(RowKind.Button, Target.Reset, 0, Strings.ResetColor, Next(30 * S), Enabled: !AtMacDefaults));
+                else rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.MonitorNote, Next(22 * S)));
+                Restore();
                 break;
             case 1:   // Windows
-                rows.Add(new Row(RowKind.Switch, Target.HdrSwitch, 0, hdr.supported ? "HDR" : "HDR · " + Strings.NoHdr, Next(30 * S), On: hdr.enabled, Enabled: hdr.supported));
+                if (hdr.supported) rows.Add(new Row(RowKind.Switch, Target.HdrSwitch, 0, "HDR", Next(30 * S), On: hdr.enabled));
                 if (hdr.enabled && sdrNits is int nits)
                     rows.Add(new Row(RowKind.Thin, Target.SdrSlider, 0, Strings.SdrBrightness, Next(28 * S), (nits - 80) / 400f, Text: $"{nits} nits"));
                 rows.Add(new Row(RowKind.Button, Target.WindowsSettings, 0, Strings.OpenDisplaySettings, Next(30 * S)));
@@ -151,15 +164,21 @@ public sealed class ControlCenter : PanelPart
                 y += 34 * S;   // under the channel selector
                 var color = Ctx.Config.Color;
                 bool nvidia = d?.HasNvidia == true;
-                rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 0, Strings.Brightness, Next(26 * S), color.Brightness[channel] / 100f, Text: $"{color.Brightness[channel]:0}%"));
-                rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 1, Strings.Contrast, Next(26 * S), color.Contrast[channel] / 100f, Text: $"{color.Contrast[channel]:0}%"));
-                rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 2, Strings.Gamma, Next(26 * S), (color.Gamma[channel] - 0.3f) / 2.5f, Text: $"{color.Gamma[channel]:0.00}"));
-                rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 3, Strings.Vibrance, Next(26 * S), color.Vibrance / 100f, Enabled: nvidia, Text: $"{color.Vibrance:0}%"));
-                rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 4, Strings.Hue, Next(26 * S), color.Hue / 359f, Enabled: nvidia, Text: $"{color.Hue:0}°"));
+                if (!hdr.enabled)
+                {
+                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 0, Strings.Brightness, Next(26 * S), color.Brightness[channel] / 100f, Text: $"{color.Brightness[channel]:0}%"));
+                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 1, Strings.Contrast, Next(26 * S), color.Contrast[channel] / 100f, Text: $"{color.Contrast[channel]:0}%"));
+                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 2, Strings.Gamma, Next(26 * S), (color.Gamma[channel] - 0.3f) / 2.5f, Text: $"{color.Gamma[channel]:0.00}"));
+                }
+                if (nvidia)
+                {
+                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 3, Strings.Vibrance, Next(26 * S), color.Vibrance / 100f, Text: $"{color.Vibrance:0}%"));
+                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 4, Strings.Hue, Next(26 * S), color.Hue / 359f, Text: $"{color.Hue:0}°"));
+                }
                 if (hdr.enabled) rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.HdrNoGamma, Next(20 * S)));
                 else if (!nvidia) rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.NoNvidia, Next(20 * S)));
                 else if (d?.GammaLimited == true) rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.GammaLimited, Next(20 * S)));
-                rows.Add(new Row(RowKind.Button, Target.Reset, 0, Strings.ResetColor, Next(30 * S), Enabled: !AtMacDefaults));
+                Restore();
                 break;
         }
         return rows;

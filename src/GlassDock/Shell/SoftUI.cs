@@ -8,17 +8,41 @@ namespace GlassDock.Shell;
 /// a dark one to the bottom right and a light one to the top left, as if lit from the top left; or pressed
 /// into it, the same two shadows falling inside instead. A soft shadow is a stack of rounded rectangles, each
 /// a little larger and as faint, which together fade out like a blur.
+///
+/// Two tones (light grey, or dark for dark wallpapers) and a depth (how strongly things rise), from the
+/// settings (see <see cref="Use"/>).
 /// </summary>
 public static class SoftUI
 {
-    /// <summary>The surface: a cool light grey (#E6E9EF).</summary>
-    public static readonly Color4 Surface = new(0.902f, 0.914f, 0.937f, 1);
-    /// <summary>The shadow away from the light (#A6ABBD) and the highlight toward it.</summary>
-    static readonly Color4 Dark = new(0.651f, 0.671f, 0.741f, 1), Light = new(1, 1, 1, 1);
+    static readonly Color4 LightSurface = new(0.902f, 0.914f, 0.937f, 1), LightShade = new(0.651f, 0.671f, 0.741f, 1), LightGlow = new(1, 1, 1, 1);   // #E6E9EF, #A6ABBD, white
+    static readonly Color4 DarkSurface = new(0.18f, 0.196f, 0.224f, 1), DarkShade = new(0.1f, 0.11f, 0.125f, 1), DarkGlow = new(0.27f, 0.29f, 0.33f, 1);
+    /// <summary>Text on the light tone: a soft slate rather than black.</summary>
+    static readonly Color4 Slate = new(0.27f, 0.3f, 0.37f, 1);
+
+    /// <summary>The surface, the shadow away from the light and the highlight toward it, in the tone chosen.</summary>
+    public static Color4 Surface { get; private set; } = LightSurface;
+    static Color4 Shade = LightShade, Glow = LightGlow;
+    static float depth = 1;
+    /// <summary>The dark tone: light text on it.</summary>
+    public static bool DarkTone { get; private set; }
     /// <summary>For what's on: a calm blue; a quieter mark: grey-blue.</summary>
     public static readonly Color4 Accent = new(0.29f, 0.56f, 0.89f, 1), Mark = new(0.55f, 0.58f, 0.66f, 1);
 
     const int Steps = 8;
+
+    /// <summary>Takes the tone and depth from the settings; in the soft style's light tone, dark text is slate.</summary>
+    public static void Use(Core.DockSettings d)
+    {
+        DarkTone = d.SoftTone == "dark";
+        depth = Math.Clamp(d.SoftDepth, 0, 1.5f);
+        Surface = DarkTone ? DarkSurface : LightSurface;
+        Shade = DarkTone ? DarkShade : LightShade;
+        Glow = DarkTone ? DarkGlow : LightGlow;
+        Canvas.DarkText = d.Style == "soft" ? Slate : Canvas.PlainDarkText;
+    }
+
+    /// <summary>How light a soft surface is, for picking its text colour.</summary>
+    public static float Brightness => DarkTone ? 0.2f : 0.9f;
 
     /// <summary>
     /// A surface raised out of the one under it: its two shadows outside it (<paramref name="dark"/> and
@@ -29,9 +53,13 @@ public static class SoftUI
         if (pressed) { Pressed(c, b, radius, offset, blur); return; }
         bool ink = c.DarkInk;
         c.DarkInk = false;   // the shadows' white must stay white
-        Shadow(c, b, radius, offset, blur, Dark, dark);
-        Shadow(c, b, radius, -offset, blur, Light, light);
-        c.FillRoundRectShaded(b.X, b.Y, b.W, b.H, radius, Canvas.Lighter(Surface, 0.35f), Canvas.Darker(Surface, 0.02f));
+        if (depth > 0.02f)
+        {
+            float k = MathF.Min(1, depth);
+            Shadow(c, b, radius, offset * depth, blur * depth, Shade, dark * k);
+            Shadow(c, b, radius, -offset * depth, blur * depth, Glow, light * k);
+        }
+        c.FillRoundRectShaded(b.X, b.Y, b.W, b.H, radius, Canvas.Lighter(Surface, DarkTone ? 0.05f : 0.35f), Canvas.Darker(Surface, 0.02f));
         c.DarkInk = ink;
     }
 
@@ -41,11 +69,15 @@ public static class SoftUI
         bool ink = c.DarkInk;
         c.DarkInk = false;
         c.FillRoundRect(b.X, b.Y, b.W, b.H, radius, Canvas.Darker(Surface, 0.05f));
-        using var shape = c.RoundedShape(b.X, b.Y, b.W, b.H, radius);
-        c.PushClip(shape);
-        Inner(c, b, radius, offset, blur, Dark, 0.9f);
-        Inner(c, b, radius, -offset, blur, Light, 0.9f);
-        c.PopClip();
+        if (depth > 0.02f)
+        {
+            using var shape = c.RoundedShape(b.X, b.Y, b.W, b.H, radius);
+            c.PushClip(shape);
+            float k = MathF.Min(1, depth);
+            Inner(c, b, radius, offset * depth, blur * depth, Shade, 0.9f * k);
+            Inner(c, b, radius, -offset * depth, blur * depth, Glow, 0.9f * k);
+            c.PopClip();
+        }
         c.DarkInk = ink;
     }
 
@@ -60,7 +92,7 @@ public static class SoftUI
         {
             c.Opacity = opacity * sh.Extra.Y;
             if (c.Opacity <= 0.01f) continue;
-            Raised(c, new Box(sh.Rect.X, sh.Rect.Y, sh.Rect.Z, sh.Rect.W), sh.Geometry.X, 5 * s, 14 * s, dark: 0.5f, light: 0.45f);
+            Raised(c, new Box(sh.Rect.X, sh.Rect.Y, sh.Rect.Z, sh.Rect.W), sh.Geometry.X, 3 * s, 10 * s, dark: 0.35f, light: 0.15f);
         }
         c.Opacity = opacity;
     }
@@ -71,8 +103,8 @@ public static class SoftUI
         bool ink = c.DarkInk;
         c.DarkInk = false;
         var side = new System.Numerics.Vector2(1.2f * s, 0);
-        c.Line(a, b, new Color4(Dark.R, Dark.G, Dark.B, 0.7f), 1.4f * s);
-        c.Line(a + side, b + side, new Color4(1, 1, 1, 0.95f), 1.2f * s);
+        c.Line(a, b, new Color4(Shade.R, Shade.G, Shade.B, 0.7f), 1.4f * s);
+        c.Line(a + side, b + side, new Color4(Glow.R, Glow.G, Glow.B, 0.95f), 1.2f * s);
         c.DarkInk = ink;
     }
 

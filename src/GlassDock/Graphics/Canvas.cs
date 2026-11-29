@@ -113,7 +113,9 @@ public sealed class Canvas : IDisposable
     /// </summary>
     public bool DarkInk { get; set; }
 
-    static readonly Color4 DarkText = new(0.07f, 0.07f, 0.09f, 1);
+    /// <summary>Dark text: near black, or whatever the look of the moment wants (the soft style's slate, see Shell.SoftUI).</summary>
+    public static readonly Color4 PlainDarkText = new(0.07f, 0.07f, 0.09f, 1);
+    public static Color4 DarkText { get; set; } = PlainDarkText;
 
     Color4 Adapt(Color4 c, bool fill) =>
         DarkInk && c.R > 0.9f && c.G > 0.9f && c.B > 0.9f && (!fill || c.A < 0.6f) ? new Color4(DarkText.R, DarkText.G, DarkText.B, c.A) : c;

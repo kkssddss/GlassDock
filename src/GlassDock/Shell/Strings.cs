@@ -161,7 +161,6 @@ public static partial class Strings
     public static string MonitorNote => T("MonitorNote", "Changes the monitor itself, like its own buttons");
     public static string HdrLocksMonitor => T("HdrLocksMonitor", "HDR locks the monitor; the slider above uses SDR brightness");
     public static string HdrNoGamma => T("HdrNoGamma", "With HDR on, Windows ignores the color table");
-    public static string NoHdr => T("NoHdr", "not supported here");
     public static string SdrBrightness => T("SdrBrightness", "SDR brightness");
     public static string OpenDisplaySettings => T("OpenDisplaySettings", "Open Windows display settings");
     public static string NoDdc => T("NoDdc", "This display doesn't allow brightness control");
@@ -265,6 +264,11 @@ public static partial class Strings
     public static string SetDockTall => T("SetDockTall", "Dock height");
     public static string SetDockTallHint => T("SetDockTallHint", "At least tall enough for its icons");
     public static string SetIconRise => T("SetIconRise", "Icons' height in the Dock");
+    public static string SetSoftTone => T("SetSoftTone", "Tone");
+    public static string SetSoftToneHint => T("SetSoftToneHint", "Light grey, or dark: easier on the eyes over a dark wallpaper");
+    public static string[] SoftTones => [T("SoftToneLight", "Light"), T("SoftToneDark", "Dark")];
+    public static string SetSoftDepth => T("SetSoftDepth", "Depth");
+    public static string SetSoftDepthHint => T("SetSoftDepthHint", "How strongly the buttons and panels rise out");
     public static string SetIconRiseHint => T("SetIconRiseHint", "In a taller Dock: how far up the icons sit");
     public static string Auto => T("Auto", "Auto");
     public static string SetCritter => T("SetCritter", "Animals");
