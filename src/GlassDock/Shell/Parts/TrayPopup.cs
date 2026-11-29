@@ -58,10 +58,12 @@ public sealed class TrayPopup : ShellPart
 
     float Pad => 12 * S;
     float HeaderH => 32 * S;
-    float CellW => 92 * S;
-    float CellH => 80 * S;
-    float IconSize => 36 * S;
-    int Columns => Math.Clamp(entries.Count, 3, 6);
+    float CellW => 72 * S;
+    float CellH => 64 * S;
+    float IconSize => 26 * S;
+    /// <summary>How far below a cell's top its icon starts.</summary>
+    float IconTop => 8 * S;
+    int Columns => Math.Clamp(entries.Count, 3, 4);   // four to a row at most
     int RowCount => Math.Max(1, (entries.Count + Columns - 1) / Columns);
 
     /// <summary>Above the chevron, its middle lined up with it, on screen.</summary>
@@ -197,15 +199,20 @@ public sealed class TrayPopup : ShellPart
             if (t <= 0) continue;
             if (dragging && i == pressed) continue;   // drawn under the pointer instead
             // Out of the chevron, up in an arc, onto its place.
-            var to = new Vector2(cell.CenterX, cell.Y + 9 * S + IconSize / 2);
+            var to = new Vector2(cell.CenterX, cell.Y + IconTop + IconSize / 2);
             var at = Vector2.Lerp(mouth, to, e) + new Vector2(0, -MathF.Sin(MathF.PI * Math.Clamp(t, 0, 1)) * 26 * S);
             float size = IconSize * (0.45f + 0.55f * e);
             c.Opacity = Math.Clamp(t * 3, 0, 1);
-            if (i == hover && Landed) c.FillRoundRect(cell.X + 3 * S, cell.Y + 2 * S, cell.W - 6 * S, cell.H - 4 * S, 12 * S, Ink.Hover);
+            if (Widgets.Soft)   // in the soft style each on a button of its own, as in the Dock
+            {
+                float b = size * 1.45f;
+                SoftUI.Raised(c, new Box(at.X - b / 2, at.Y - b / 2, b, b), b * SoftUI.Corner, b * 0.09f, b * 0.11f, pressed: i == pressed && !dragging && Landed);
+            }
+            else if (i == hover && Landed) c.FillRoundRect(cell.X + 3 * S, cell.Y + 2 * S, cell.W - 6 * S, cell.H - 4 * S, 12 * S, Ink.Hover);
             if (dock.EntryIcon(entries[i]) is { } bitmap) c.Image(bitmap, at.X - size / 2, at.Y - size / 2, size, size);
             else c.FillRoundRect(at.X - size / 2, at.Y - size / 2, size, size, 8 * S, Ink.Fill);
             c.Opacity = Math.Clamp((t - 0.7f) / 0.3f, 0, 1);
-            c.Text(entries[i].Name, cell.X + 4 * S, cell.Y + 50 * S, cell.W - 8 * S, 22 * S, 11.5f * S, i == hover ? Ink.Primary : Ink.Secondary, align: TextAlignment.Center);
+            c.Text(entries[i].Name, cell.X + 3 * S, cell.Y + 43 * S, cell.W - 6 * S, 19 * S, 11 * S, i == hover ? Ink.Primary : Ink.Secondary, align: TextAlignment.Center);
         }
         if (dragging && pressed >= 0 && pressed < entries.Count)
         {
@@ -229,6 +236,7 @@ public sealed class TrayPopup : ShellPart
         pressed = At(pt);
         pressAt = dragAt = pt;
         dragging = false;
+        if (pressed >= 0) Dirty = true;   // a soft button goes in while it's held
         return pressed >= 0;   // keeps the mouse while the button is down, so a drag can leave the cell
     }
 
@@ -315,7 +323,7 @@ public sealed class TrayPopup : ShellPart
     /// <summary>A cell's icon on screen: where programs are told their icon is (they place menus by it).</summary>
     Native.Win32.RECT OnScreen(Box cell)
     {
-        float top = cell.Y + 9 * S;
+        float top = cell.Y + IconTop;
         return new Native.Win32.RECT
         {
             Left = (int)(Ctx.Origin.X + cell.CenterX - IconSize / 2), Top = (int)(Ctx.Origin.Y + top),
@@ -331,7 +339,7 @@ public sealed class TrayPopup : ShellPart
     {
         if (i < 0 || i >= entries.Count || !Landed) { Core.Log.Write($"check: no tray entry {i} ({entries.Count} entries, landed {Landed})"); return; }
         var cell = Cell(i);
-        var at = new Vector2(cell.CenterX, cell.Y + 9 * S + IconSize / 2);
+        var at = new Vector2(cell.CenterX, cell.Y + IconTop + IconSize / 2);
         Core.Log.Write($"check: right-click on tray entry {i}, {entries[i].Name}");
         Native.Win32.SetCursorPos((int)(Ctx.Origin.X + at.X), (int)(Ctx.Origin.Y + at.Y));
         OnRightDown(at);

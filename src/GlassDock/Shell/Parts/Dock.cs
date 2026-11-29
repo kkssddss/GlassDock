@@ -362,8 +362,10 @@ public sealed class Dock : ShellPart
     // ---------- layout ----------
 
     /// <summary>A slot's width at rest: an icon (the tray's chevron is narrower), or the time's own width.</summary>
-    float BaseW(int i) => slots[i].Kind switch { Kind.Status => StatusW, Kind.Tray => Icon * TrayNarrow, _ => Icon };
+    float BaseW(int i) => slots[i].Kind switch { Kind.Status => StatusW, Kind.Tray => TrayW, _ => Icon };
     const float TrayNarrow = 0.6f;
+    /// <summary>The tray's chevron: narrower than an icon; in the soft style a button as tall as the time's.</summary>
+    float TrayW => Soft ? PillH : Icon * TrayNarrow;
 
     float BaseWidth
     {
@@ -387,7 +389,7 @@ public sealed class Dock : ShellPart
     float SlotWidth(int i) => slots[i].Kind switch
     {
         Kind.Status => StatusW,
-        Kind.Tray => Icon * TrayNarrow * slots[i].Scale.Value,
+        Kind.Tray => TrayW * slots[i].Scale.Value,
         _ => Icon * slots[i].Scale.Value,
     };
 
@@ -584,8 +586,13 @@ public sealed class Dock : ShellPart
     // Widths from the widest text it can show, so the Dock doesn't twitch as the numbers change.
     float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + 14 * S : 0;
     float TimeW => Ringed ? RingSize : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + 16 * S;
-    /// <summary>Between the figures, the time and the switch (wider in the soft style: each is a button with shadows).</summary>
-    float StatusGap => (Soft ? 10 : 6) * S;
+    /// <summary>
+    /// Between the figures, the time and the switch. In the soft style each is a button, so they're as far
+    /// apart as the Dock's own buttons, the row evenly spaced (and never so close their shadows run together).
+    /// </summary>
+    float StatusGap => Soft ? MathF.Max(Gap, 8 * S) : 6 * S;
+    /// <summary>How tall the figures and the time are (in the soft style the chevron and the switch too, so the buttons line up).</summary>
+    float PillH => MathF.Min(Icon, 34 * S);
     float StatsSpan => Stats ? StatsW + StatusGap : 0;
     bool Ringed => Ctx.Config.Appearance.ClockFace != "digital";
     /// <summary>The ring round the time: as tall as the Dock allows round the icons' row.</summary>
@@ -601,12 +608,12 @@ public sealed class Dock : ShellPart
         }
     }
     int ringSecond = -1;
-    float CcW => Icon * 0.72f;
+    float CcW => Soft ? PillH : Icon * 0.72f;
     float StatusW => StatsSpan + TimeW + StatusGap + CcW;
 
     Box StatusPartBox(Box slot, StatusPart part)
     {
-        float h = MathF.Min(slot.H, 34 * S), y = slot.CenterY - h / 2;
+        float h = MathF.Min(slot.H, PillH), y = slot.CenterY - h / 2;
         return part switch
         {
             StatusPart.Stats => new Box(slot.X, y, StatsW, h),
