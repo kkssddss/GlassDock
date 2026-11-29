@@ -15,8 +15,8 @@ public static class SoftUI
     public static readonly Color4 Surface = new(0.902f, 0.914f, 0.937f, 1);
     /// <summary>The shadow away from the light (#A6ABBD) and the highlight toward it.</summary>
     static readonly Color4 Dark = new(0.651f, 0.671f, 0.741f, 1), Light = new(1, 1, 1, 1);
-    /// <summary>For what's on: a calm blue.</summary>
-    public static readonly Color4 Accent = new(0.29f, 0.56f, 0.89f, 1);
+    /// <summary>For what's on: a calm blue; a quieter mark: grey-blue.</summary>
+    public static readonly Color4 Accent = new(0.29f, 0.56f, 0.89f, 1), Mark = new(0.55f, 0.58f, 0.66f, 1);
 
     const int Steps = 8;
 
@@ -24,8 +24,9 @@ public static class SoftUI
     /// A surface raised out of the one under it: its two shadows outside it (<paramref name="dark"/> and
     /// <paramref name="light"/>: how strong each is), then itself, a hint lighter at the top.
     /// </summary>
-    public static void Raised(Canvas c, Box b, float radius, float offset, float blur, float dark = 0.85f, float light = 0.95f)
+    public static void Raised(Canvas c, Box b, float radius, float offset, float blur, float dark = 0.85f, float light = 0.95f, bool pressed = false)
     {
+        if (pressed) { Pressed(c, b, radius, offset, blur); return; }
         bool ink = c.DarkInk;
         c.DarkInk = false;   // the shadows' white must stay white
         Shadow(c, b, radius, offset, blur, Dark, dark);
@@ -46,6 +47,22 @@ public static class SoftUI
         Inner(c, b, radius, -offset, blur, Light, 0.9f);
         c.PopClip();
         c.DarkInk = ink;
+    }
+
+    /// <summary>
+    /// The soft style in place of glass: each of a part's glass shapes drawn as a raised surface, its shadows
+    /// faint (it lies on the desktop, not on its own grey). A shape fading in or out fades too.
+    /// </summary>
+    public static void Surfaces(Canvas c, IReadOnlyList<GlassShape> shapes, float s)
+    {
+        float opacity = c.Opacity;
+        foreach (var sh in shapes)
+        {
+            c.Opacity = opacity * sh.Extra.Y;
+            if (c.Opacity <= 0.01f) continue;
+            Raised(c, new Box(sh.Rect.X, sh.Rect.Y, sh.Rect.Z, sh.Rect.W), sh.Geometry.X, 5 * s, 14 * s, dark: 0.5f, light: 0.45f);
+        }
+        c.Opacity = opacity;
     }
 
     /// <summary>A groove pressed into the surface (a divider): a dark line with a light one beside it.</summary>

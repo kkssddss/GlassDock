@@ -74,13 +74,13 @@ public sealed class ControlCenter : PanelPart
             return Content0 with { H = height };
         }
     }
-    protected override bool FromBottom => Ctx.StatusInDock;   // opens upward from the time in the Dock
+    protected override bool FromBottom => TopBar.OpensUp(Ctx);   // opens upward from the time in the Dock (or low on the screen)
     float height;   // last frame's height: placing it above the Dock needs it, and the rows only depend on the top
     Box SoundTile => new(Content0.X, Content0.Y, W, SoundH);
     Box MicTile => new(Content0.X, SoundTile.Bottom + TileGap, W, MicH);
     // Display rows are laid out from the tile's top, which doesn't depend on its own height.
     // Where it drops from the status block (its own height doesn't move it, so the rows can be laid out from here).
-    Box Content0 => TopBar.PanelSpot(Ctx, W, Ctx.StatusInDock ? height : 0);
+    Box Content0 => TopBar.PanelSpot(Ctx, W, TopBar.OpensUp(Ctx) ? height : 0);
     Box DisplayTile0 => new(Content0.X, MicTile.Bottom + TileGap, W, 0);
     Box DisplayTile => DisplayTile0 with { H = DisplayH };
     Box BatteryTile => new(Content0.X, DisplayTile.Bottom + TileGap, W, BatteryH);

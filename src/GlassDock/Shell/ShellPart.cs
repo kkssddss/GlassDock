@@ -34,6 +34,8 @@ public abstract class ShellPart
     public bool Dirty { get; set; } = true;
 
     public abstract void CollectGlass(List<GlassShape> shapes);
+    /// <summary>In the soft style its glass is drawn as soft surfaces (not for the full-screen pages, which stay frosted).</summary>
+    public virtual bool SoftSurfaces => true;
     public abstract void Draw(Canvas c);
 
     /// <summary>Advances animations; returns true while something still moves.</summary>
@@ -62,6 +64,7 @@ public abstract class ShellPart
     /// </summary>
     protected float GlassBrightness(Box area, float tintAlpha = 0.08f, float legibility = 1)
     {
+        if (Ctx.Soft && SoftSurfaces) return 0.9f;   // a soft surface is light grey, whatever is behind it
         float l = Ctx.Backdrop.At(area) * (1 - tintAlpha) + 0.1f * tintAlpha;
         if (legibility > 0)
         {

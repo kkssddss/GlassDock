@@ -68,11 +68,17 @@ public sealed class TopBar : ShellPart
     /// Where a panel of this size opens from the block: just under it, right edges lined
     /// up, on screen; from the time in the Dock, just above it instead.
     /// </summary>
+    /// <summary>
+    /// The status block's panels open upward when it's in the Dock or in the lower half of the screen (taken out
+    /// of the Dock and left low), else they drop down from it.
+    /// </summary>
+    public static bool OpensUp(ShellContext ctx) => ctx.StatusInDock || ctx.StatusBlock.CenterY > ctx.Height / 2f;
+
     public static Box PanelSpot(ShellContext ctx, float width, float height)
     {
         var b = ctx.StatusBlock;
         float x = Math.Clamp(b.Right - width, 10 * ctx.S, ctx.Width - width - 10 * ctx.S);
-        float y = ctx.StatusInDock
+        float y = OpensUp(ctx)
             ? MathF.Max(10 * ctx.S, b.Y - 14 * ctx.S - height)
             : Math.Clamp(b.Bottom + 6 * ctx.S, 0, MathF.Max(0, ctx.Height - height - 10 * ctx.S));
         return new Box(x, y, width, height);

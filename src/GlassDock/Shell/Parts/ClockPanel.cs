@@ -28,7 +28,7 @@ public sealed class ClockPanel : PanelPart
 
     // Drops from the status block at the top right.
     protected override Box Content => TopBar.PanelSpot(Ctx, 300 * S, 280 * S);
-    protected override bool FromBottom => Ctx.StatusInDock;   // opens upward from the time in the Dock
+    protected override bool FromBottom => TopBar.OpensUp(Ctx);   // opens upward from the time in the Dock (or low on the screen)
     Box WeatherTile => new(Content.X, Content.Y, Content.W, 134 * S);
     Box ClockTile => new(Content.X, Content.Y + 146 * S, Content.W, 134 * S);
 

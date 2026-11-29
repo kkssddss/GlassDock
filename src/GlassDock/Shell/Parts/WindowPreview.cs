@@ -54,9 +54,16 @@ public sealed class WindowPreview : ShellPart
     /// <summary>Shows the windows of <paramref name="forApp"/> above <paramref name="icon"/> (or just follows the icon).</summary>
     public void ShowFor(DockApp forApp, Box icon)
     {
-        anchor = icon;
+        if (icon != anchor) { anchor = icon; Dirty = true; }   // only when the icon moved: each redraw also places the live thumbnails
         away = 0;
-        if (app == forApp && cards.Count > 0) { Dirty = true; return; }
+        // The taskbar's apps are read anew every second: the same program with the same windows keeps its
+        // cards and live thumbnails (making them again made the preview flash).
+        if (app is not null && cards.Count > 0 && string.Equals(app.Path, forApp.Path, StringComparison.OrdinalIgnoreCase)
+            && forApp.Windows.Where(Win32.IsWindow).ToHashSet().SetEquals(cards.Select(c => c.Hwnd)))
+        {
+            app = forApp;
+            return;
+        }
         RemoveThumbnails();
         cards.Clear();
         page = 0;

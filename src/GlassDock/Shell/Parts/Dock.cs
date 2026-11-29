@@ -71,9 +71,9 @@ public sealed class Dock : ShellPart
     float Gap => Math.Max(0, Set.Gap) * S;
     float PadX => Icon * 15 / 56;
     float PadY => Icon * 11 / 56;
-    // With the line under the icons on, it sits ShelfGap below them (the animals walk on it). The soft style has no line.
-    float ShelfRoom => !Soft && Set.Shelf ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
-    float BottomPad => !Soft && Set.Shelf ? PadY * 0.6f : PadY;
+    // The line style's line (the ice style's snow) sits ShelfGap below the icons; the animals walk on it.
+    float ShelfRoom => Line ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
+    float BottomPad => Line ? PadY * 0.6f : PadY;
     float DockHeight => MathF.Max(Icon + PadY + ShelfRoom + BottomPad, Math.Clamp(Set.Height, 0, 600) * S);
     /// <summary>The Dock's middle across the screen: the screen's middle, moved as far as the user dragged it (kept on the screen).</summary>
     float CenterX
@@ -86,9 +86,11 @@ public sealed class Dock : ShellPart
     }
     /// <summary>How much wider the Dock is than its icons need (the width the user set); the icons stay in its middle.</summary>
     float Spare(float content) => MathF.Max(0, MathF.Min(Set.Width * S, Ctx.Width) - content);
+    /// <summary>In a Dock taller than its icons need, how far up they sit (no further than the room there is).</summary>
+    float Rise => Math.Clamp(Set.IconRise * S, 0, DockHeight - (Icon + PadY + ShelfRoom + BottomPad));
     /// <summary>Where the line under the icons is drawn.</summary>
-    float LineY(Box dock) => dock.Bottom - BottomPad;
-    float IconsBottom(Box dock) => dock.Bottom - BottomPad - ShelfRoom;
+    float LineY(Box dock) => dock.Bottom - BottomPad - Rise;
+    float IconsBottom(Box dock) => dock.Bottom - BottomPad - ShelfRoom - Rise;
     float Magnify => Math.Clamp(Set.Magnify, 1, 3f);
     float Grow => Icon * (Magnify - 1);
     float LabelRoom => 46 * S;
@@ -627,7 +629,7 @@ public sealed class Dock : ShellPart
     /// scene behind the Dock (the aquarium's sea), else the Dock's glass, else the desktop itself.
     /// </summary>
     float LightBehind(Box box) => Soft ? 0.9f   // the soft style's slab is light grey
-        : Ctx.SceneLight(box) ?? (Set.Background ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
+        : Ctx.SceneLight(box) ?? (Slab ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
 
     /// <summary>
     /// The ink of the Dock's text and line icons: one for the whole Dock, from how light it is behind the
@@ -658,6 +660,14 @@ public sealed class Dock : ShellPart
         {
             var b = StatusPartBox(slot, part);
             if (b.W <= 0) continue;
+            if (Soft)
+            {
+                // each on a button of its own: the time and the switch round ones, the figures a pill
+                var button = part == StatusPart.Stats ? b : Round(b);
+                bool down = pressed && StatusAt(pressPos) == part && pressedSlot == slots.FindIndex(s => s.Kind == Kind.Status);
+                SoftUI.Raised(c, button, button.H / 2, button.H * 0.07f, button.H * 0.14f, pressed: down);
+                continue;
+            }
             bool open = Ctx.OpenPanel == PanelOf(part);
             if (open || part == statusHover) c.FillRoundRect(b.X, b.Y, b.W, b.H, b.H / 2, open ? new Color4(1, 1, 1, 0.24f) : Ink.Hover);
         }
@@ -718,8 +728,12 @@ public sealed class Dock : ShellPart
     // ---------- drawing ----------
 
     /// <summary>The Dock's styles, in the order the settings offer them.</summary>
-    public static readonly string[] Styles = ["glass", "ice", "soft", "aquarium"];
+    public static readonly string[] Styles = ["glass", "line", "ice", "soft", "aquarium"];
 
+    // Each style's look is fixed: the glass slab is the glass style's, the line the line style's (the snow
+    // the ice style's), the soft slab the soft style's and the tank the aquarium's.
+    bool Slab => Set.Style == "glass";
+    bool Line => Set.Style is "line" or "ice";
     bool Iced => Set.Style == "ice";
     /// <summary>The soft style: Neumorphism, a light grey slab and raised buttons (see <see cref="DrawSoftSlab"/>).</summary>
     bool Soft => Set.Style == "soft";
@@ -740,8 +754,8 @@ public sealed class Dock : ShellPart
         }
     }
     bool Critter => Set.Critter != "none";
-    /// <summary>How far the band of ice round the Dock stays from it.</summary>
-    float IceGap => Math.Clamp(Set.IceGap, 0, 80) * S;
+    /// <summary>How far the ice style's snow reaches past the Dock's ends.</summary>
+    float IceGap => 22 * S;
     /// <summary>The Dock with no icon magnified: the ice follows this, so it isn't redrawn while icons grow.</summary>
     Box RestDock => new(CenterX - BaseWidth / 2, DockBottom - DockHeight, BaseWidth, DockHeight);
 
@@ -769,7 +783,7 @@ public sealed class Dock : ShellPart
     public override void CollectGlass(List<GlassShape> shapes)
     {
         var d = DockBox;
-        if (Set.Background && !Aquarium && !Soft)   // the tank is the aquarium's background, the soft slab the soft style's
+        if (Slab)
         {
             shapes.Add(GlassShape.Create(d.X, d.Y, d.W, d.H, Radius(d), GlassStyle.Clear(S)));
         }
@@ -787,7 +801,7 @@ public sealed class Dock : ShellPart
         var dock = DockBox;
         float floor = LineY(dock);
         if (Soft) DrawSoftSlab(c, dock);
-        else if (!Iced && !Aquarium && Set.Shelf)
+        else if (Line && !Iced)
         {
             // A thin shelf the icons stand on, with a soft glow.
             c.Line(new Vector2(dock.X + PadX * 0.6f, floor), new Vector2(dock.Right - PadX * 0.6f, floor), new Color4(1, 1, 1, 0.16f), 4 * S);
@@ -800,8 +814,13 @@ public sealed class Dock : ShellPart
             var icon = IconBox(i).Offset(0, slot.Bounce.Value * Icon);
             if (dragging && slot == dragSlot) continue;   // drawn under the pointer instead
             if (slot.Kind == Kind.Status) { DrawStatus(c, icon); continue; }
-            if (slot.Kind == Kind.Tray) { DrawTray(c, icon, i == hover); continue; }
-            if (Soft) DrawSoftButton(c, icon, slot.Running || slot.Active);
+            if (slot.Kind == Kind.Tray)
+            {
+                if (Soft) DrawSoftButton(c, Round(icon), pressed && i == pressedSlot);
+                DrawTray(c, icon, i == hover && !Soft);
+                continue;
+            }
+            if (Soft) DrawSoftButton(c, icon, pressed && i == pressedSlot && !dragging && !movingDock);   // pressed in while it's clicked
             else c.SoftShadow(icon.CenterX, IconsBottom(dock) + PadY * 0.4f, icon.W * 0.42f, Icon * 0.11f, 0.3f);
             if (slot.Alert)   // asking for attention: an orange glow behind it, like a flashing taskbar button
             {
@@ -819,9 +838,10 @@ public sealed class Dock : ShellPart
             float dy = IconsBottom(dock) + (ShelfRoom > 8 * S ? MathF.Min(ShelfRoom * 0.4f, PadY * 0.5f) : PadY * 0.5f);
             if (slot.Alert)
                 c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, AlertColor);
-            else if (Soft)   // running shows as a pressed button; the app in front gets a dot too
+            else if (Soft)   // a grey dot for a running app, a blue bar for the one in front
             {
-                if (slot.Active) c.FillCircle(icon.CenterX, dy, 2.4f * S, SoftUI.Accent);
+                if (slot.Active) c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, SoftUI.Accent);
+                else if (slot.Running) c.FillCircle(icon.CenterX, dy, 2.2f * S, SoftUI.Mark);
             }
             else if (slot.Active)
                 c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, Ink.Primary);
@@ -861,17 +881,23 @@ public sealed class Dock : ShellPart
 
     /// <summary>
     /// The soft style (Neumorphism): the Dock a light grey slab raised out of the desktop by two soft
-    /// shadows, and each icon on a button raised out of the slab the same way. A running app's button is
-    /// pressed in, like a switch that's on; the dividers are grooves.
+    /// shadows, and each icon on a button raised out of the slab the same way, pressed in while it's
+    /// clicked. The dividers are grooves.
     /// </summary>
     // On the desktop (not on its own grey, as Neumorphism has it) the slab's shadows are kept faint.
     void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 5 * S, 14 * S, dark: 0.55f, light: 0.4f);
 
-    void DrawSoftButton(Canvas c, Box icon, bool pressed)
+    void DrawSoftButton(Canvas c, Box icon, bool down)
     {
         float r = icon.W * 0.28f, offset = icon.W * 0.075f, blur = icon.W * 0.15f;
-        if (pressed) SoftUI.Pressed(c, icon, r, offset, blur);
-        else SoftUI.Raised(c, icon, r, offset, blur);
+        SoftUI.Raised(c, icon, r, offset, blur, pressed: down);
+    }
+
+    /// <summary>The largest square in the middle of a box, for a round button.</summary>
+    static Box Round(Box b)
+    {
+        float d = MathF.Min(b.W, b.H);
+        return new Box(b.CenterX - d / 2, b.CenterY - d / 2, d, d);
     }
 
     // ---------- animation & input ----------
@@ -960,15 +986,15 @@ public sealed class Dock : ShellPart
             float radius;
             if (Iced)
             {
-                // The band of ice at its distance round the Dock, a slab of it under the icons, or both.
-                ring = Set.Background ? rest.Inflate(IceGap) : null;
-                slab = Set.Shelf ? (rest.X + PadX * 0.6f - IceGap, rest.Right - PadX * 0.6f + IceGap, LineY(rest)) : null;
+                // The snow under the icons, reaching a little past the Dock's ends.
+                ring = null;
+                slab = (rest.X + PadX * 0.6f - IceGap, rest.Right - PadX * 0.6f + IceGap, LineY(rest));
                 radius = Radius(rest) + IceGap;
             }
             else
             {
-                // No ice: the animals walk on the line under the icons, or along the top of the Dock's slab.
-                slab = Set.Shelf && !Soft ? (rest.X + PadX * 0.6f, rest.Right - PadX * 0.6f, LineY(rest)) : null;
+                // On the line under the icons, or along the top of the Dock's slab.
+                slab = Line ? (rest.X + PadX * 0.6f, rest.Right - PadX * 0.6f, LineY(rest)) : null;
                 ring = slab is null ? rest : null;
                 radius = Radius(rest);
             }
@@ -998,12 +1024,15 @@ public sealed class Dock : ShellPart
     }
 
     bool pressed;
+    int pressedSlot = -1;   // the icon the pointer went down on (the soft style presses its button in)
 
     public override bool OnPointerDown(Vector2 p)
     {
         pressed = true;
         Ctx.Preview?.Hide();
         pressPos = p;
+        pressedSlot = HitSlot(p);
+        if (Soft) Dirty = true;
         // The Dock's empty space round the icons, or its controls icon held and dragged, moves the whole Dock
         // (a click on the controls icon, not dragged, still opens them).
         int under = HitSlot(p);
@@ -1155,6 +1184,7 @@ public sealed class Dock : ShellPart
     public override void OnPointerUp(Vector2 p)
     {
         pressed = false;
+        if (Soft) Dirty = true;   // its button comes back up
         hoverTime = 0;
         if (movingDock) { EndMove(); return; }
         moveArmed = false;
@@ -1167,6 +1197,12 @@ public sealed class Dock : ShellPart
             case Kind.Tray:
                 // The tray icon opens the tray; a second click closes it.
                 Ctx.TogglePanel("tray");
+                Dirty = true;
+                return;
+            case Kind.DockControl:
+                // Its panel opens; a second click closes it (closing every panel first, as for the other
+                // icons below, would only open it again).
+                Ctx.ToggleDockControls();
                 Dirty = true;
                 return;
             case Kind.Status:
@@ -1200,7 +1236,6 @@ public sealed class Dock : ShellPart
         switch (slot.Kind)
         {
             case Kind.Start: AppLauncher.OpenStart(); break;
-            case Kind.DockControl: Ctx.ToggleDockControls(); break;
             case Kind.App or Kind.Extra when slot.App is { } app && Modified(slot, app):
                 break;
             case Kind.App:
@@ -1438,9 +1473,14 @@ public sealed class Dock : ShellPart
         float turn = MathF.PI * Math.Clamp(trayTurn.Value, -0.2f, 1.2f);
         Vector2 Point(float x, float y) => new(cx + x * MathF.Cos(turn) - y * MathF.Sin(turn), cy + x * MathF.Sin(turn) + y * MathF.Cos(turn));
         Vector2[] chevron = [Point(-k, k * 0.5f), Point(0, -k * 0.5f), Point(k, k * 0.5f)];
-        Vector2[] shadow = [chevron[0] + new Vector2(0, 1.2f * S), chevron[1] + new Vector2(0, 1.2f * S), chevron[2] + new Vector2(0, 1.2f * S)];
-        c.Polyline(shadow, new Color4(0, 0, 0, 0.28f), 2.6f * S);
+        c.DarkInk = DarkInk;
+        if (!DarkInk)
+        {
+            Vector2[] shadow = [chevron[0] + new Vector2(0, 1.2f * S), chevron[1] + new Vector2(0, 1.2f * S), chevron[2] + new Vector2(0, 1.2f * S)];
+            c.Polyline(shadow, new Color4(0, 0, 0, 0.28f), 2.6f * S);
+        }
         c.Polyline(chevron, Ink.Primary, 2.4f * S);
+        c.DarkInk = false;
     }
 
 

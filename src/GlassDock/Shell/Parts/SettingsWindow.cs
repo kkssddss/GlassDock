@@ -124,8 +124,9 @@ public sealed class SettingsWindow : ShellPart
     };
 
     /// <summary>
-    /// Everything about the Dock on one page: its style (and only what the chosen style has: the slab, the line
-    /// or the snow, the animals, the tank's height), then its size and place, then what's in it.
+    /// Everything about the Dock on one page: its style (and only what the chosen style has of its own: the
+    /// line's distance, the tank's height, the glass's clarity and reflections, the animals), then its size
+    /// and place, then what's in it.
     /// </summary>
     List<Row> DockRows()
     {
@@ -135,22 +136,20 @@ public sealed class SettingsWindow : ShellPart
             new HeaderRow(Strings.HeadStyle),
             new ChoiceRow(Strings.SetDockStyle, Strings.SetDockStyleHint, Strings.DockStyleNames, () => Math.Max(0, Array.IndexOf(Dock.Styles, d.Style)), i => { d.Style = Dock.Styles[i]; Dirty = true; }),
         };
+        // Each style's look is fixed; only what a style has of its own can be set.
         switch (d.Style)
         {
+            case "line":
+                rows.Add(new SliderRow(Strings.SetShelfGap, Strings.SetShelfGapHint, 0, 80, () => d.ShelfGap, v => d.ShelfGap = v, v => $"{v:0} px"));
+                break;
             case "aquarium":
                 rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
                 break;
-            case "classic":
-                break;   // the shelf is the style: no slab, no line
-            default:
-                bool ice = d.Style == "ice";
-                rows.Add(new ToggleRow(Strings.SetDockBackground, Strings.SetDockBackgroundHint, () => d.Background, v => { d.Background = v; Dirty = true; }));
-                rows.Add(new ToggleRow(ice ? Strings.SetSnowGround : Strings.SetDockShelf, ice ? Strings.SetSnowGroundHint : Strings.SetDockShelfHint, () => d.Shelf, v => { d.Shelf = v; Dirty = true; }));
-                if (ice && d.Background)
-                    rows.Add(new SliderRow(Strings.SetIceGap, Strings.SetIceGapHint, 0, 80, () => d.IceGap, v => d.IceGap = v, v => $"{v:0} px"));
-                if (!ice && d.Shelf)
-                    rows.Add(new SliderRow(Strings.SetShelfGap, Strings.SetShelfGapHint, 0, 80, () => d.ShelfGap, v => d.ShelfGap = v, v => $"{v:0} px"));
-                break;
+        }
+        if (d.Style != "soft")   // every style but the soft one is glass (and so are its panels)
+        {
+            rows.Add(new SliderRow(Strings.SetClarity, Strings.SetClarityHint, 0, 1, () => C.Appearance.Clarity, v => C.Appearance.Clarity = v, v => $"{v * 100:0}%"));
+            rows.Add(new SliderRow(Strings.SetReflection, Strings.SetReflectionHint, 0, 2.5f, () => C.Appearance.Reflection, v => C.Appearance.Reflection = v, v => $"{v:0.00}"));
         }
         if (d.Style != "aquarium")   // the animals don't live in the aquarium
         {
@@ -170,6 +169,7 @@ public sealed class SettingsWindow : ShellPart
             new SliderRow(Strings.SetGap, Strings.SetGapHint, 0, 64, () => d.Gap, v => d.Gap = v, v => $"{v:0} px"),
             new SliderRow(Strings.SetDockWidth, Strings.SetDockWidthHint, 0, MathF.Floor(Ctx.Width / S), () => d.Width, v => d.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
             new SliderRow(Strings.SetDockTall, Strings.SetDockTallHint, 0, 400, () => d.Height, v => d.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
+            new SliderRow(Strings.SetIconRise, Strings.SetIconRiseHint, 0, 300, () => d.IconRise, v => d.IconRise = v, v => $"{v:0} px"),
             // Up to the top of the screen; past a little way up the Dock floats over windows instead of keeping room.
             new SliderRow(Strings.SetBottom, Strings.SetBottomHint, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => d.BottomMargin, v => d.BottomMargin = v, v => $"{v:0} px"),
             new HeaderRow(Strings.HeadIcons),
@@ -182,13 +182,11 @@ public sealed class SettingsWindow : ShellPart
         return rows;
     }
 
-    /// <summary>The glass's look, the Dynamic Island, the system (taskbar, starting with Windows, language), and what GlassDock is.</summary>
+    /// <summary>The size of everything, the Dynamic Island, the system (taskbar, starting with Windows, language), and what GlassDock is.</summary>
     List<Row> GeneralRows() =>
     [
         new HeaderRow(Strings.SecAppearance),
         new SliderRow(Strings.SetScale, Strings.SetScaleHint, 0.75f, 1.75f, () => C.Appearance.Scale, v => C.Appearance.Scale = v, v => $"{v * 100:0}%"),
-        new SliderRow(Strings.SetClarity, Strings.SetClarityHint, 0, 1, () => C.Appearance.Clarity, v => C.Appearance.Clarity = v, v => $"{v * 100:0}%"),
-        new SliderRow(Strings.SetReflection, Strings.SetReflectionHint, 0, 2.5f, () => C.Appearance.Reflection, v => C.Appearance.Reflection = v, v => $"{v:0.00}"),
         new HeaderRow(Strings.HeadIsland),
         new ToggleRow(Strings.SetIsland, Strings.SetIslandHint, () => C.Appearance.Island, v => C.Appearance.Island = v),
         new ToggleRow(Strings.SetIslandAlways, Strings.SetIslandAlwaysHint, () => C.Appearance.IslandAlways, v => C.Appearance.IslandAlways = v),
@@ -231,6 +229,7 @@ public sealed class SettingsWindow : ShellPart
     {
         var f = Animated(Frame);
         shapes.Add(GlassShape.Create(f.X, f.Y, f.W, f.H, 28 * S, GlassStyle.Panel(S) with { Tint = new Vector4(0.06f, 0.07f, 0.12f, 0.16f), ShadowOpacity = 0.35f, ShadowSize = 40 * S }));
+        if (Ctx.Soft) return;   // the soft style's sidebar is pressed into the window (see Draw)
         var sb = Animated(Sidebar);
         shapes.Add(GlassShape.Create(sb.X, sb.Y, sb.W, sb.H, 18 * S, GlassStyle.Clear(S) with { ShadowOpacity = 0.05f, Tint = new Vector4(1, 1, 1, 0.04f), Legibility = 1 }));
     }
@@ -259,10 +258,12 @@ public sealed class SettingsWindow : ShellPart
         c.Line(new Vector2(cb.CenterX + 5 * S, cb.CenterY - 5 * S), new Vector2(cb.CenterX - 5 * S, cb.CenterY + 5 * S), Ink.Primary, 1.6f * S);
 
         var names = SectionNames;
+        if (Ctx.Soft) { var sb = Sidebar; SoftUI.Raised(c, sb, 18 * S, 4 * S, 10 * S, pressed: true); }
         for (int i = 0; i < names.Length; i++)
         {
             var b = SectionBox(i);
-            if (i == (int)section) c.FillRoundRect(b.X, b.Y, b.W, b.H, 10 * S, new Color4(1, 1, 1, 0.22f));
+            if (i == (int)section && Ctx.Soft) SoftUI.Raised(c, b, 10 * S, 3 * S, 7 * S);
+            else if (i == (int)section) c.FillRoundRect(b.X, b.Y, b.W, b.H, 10 * S, new Color4(1, 1, 1, 0.22f));
             else if (i == hoverSection) c.FillRoundRect(b.X, b.Y, b.W, b.H, 10 * S, new Color4(1, 1, 1, 0.1f));
             c.Text(names[i], b.X + 14 * S, b.Y, b.W - 20 * S, b.H, 13.5f * S, Ink.Primary, i == (int)section ? FontWeight.SemiBold : FontWeight.Normal);
         }

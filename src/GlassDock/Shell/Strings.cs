@@ -264,9 +264,9 @@ public static partial class Strings
     public static string SetDockWidthHint => T("SetDockWidthHint", "At least wide enough for its icons");
     public static string SetDockTall => T("SetDockTall", "Dock height");
     public static string SetDockTallHint => T("SetDockTallHint", "At least tall enough for its icons");
+    public static string SetIconRise => T("SetIconRise", "Icons' height in the Dock");
+    public static string SetIconRiseHint => T("SetIconRiseHint", "In a taller Dock: how far up the icons sit");
     public static string Auto => T("Auto", "Auto");
-    public static string SetIceGap => T("SetIceGap", "Ice distance from the Dock");
-    public static string SetIceGapHint => T("SetIceGapHint", "How far the band of ice stays around the Dock");
     public static string SetCritter => T("SetCritter", "Animals");
     public static string[] CritterNames => Chinese ? Z("CritterNames").Split('|') : ["All", "Penguin king", "Penguin", "Little yeti", "Yeti", "None"];
     public static string SetCritterAction => T("SetCritterAction", "What the animals do");
@@ -274,12 +274,6 @@ public static partial class Strings
     public static string SetCritterSizeHint => T("SetCritterSizeHint", "100% is their own size");
     public static string SetCritterActionHint => T("SetCritterActionHint", "Mix = walk, slip in a fright, slide off as a ball, dance, in turn");
     public static string[] CritterActionNames => Chinese ? Z("CritterActionNames").Split('|') : ["Mix", "Walk", "Roll", "Dance"];
-    public static string SetDockBackground => T("SetDockBackground", "Dock slab");
-    public static string SetDockBackgroundHint => T("SetDockBackgroundHint", "Off: no slab, the icons float on the desktop");
-    public static string SetDockShelf => T("SetDockShelf", "A line under the icons");
-    public static string SetDockShelfHint => T("SetDockShelfHint", "A thin bright line under the icons, which the animals walk on");
-    public static string SetSnowGround => T("SetSnowGround", "Snow under the icons");
-    public static string SetSnowGroundHint => T("SetSnowGroundHint", "El Nath's snow for the animals to walk on; off: a band of ice round the Dock");
     public static string SetDockBounce => T("SetDockBounce", "Icons bounce when an app opens");
     public static string SetUnit => T("SetUnit", "Temperature unit");
     public static string SetAutoLocation => T("SetAutoLocation", "Weather for where I am");
@@ -348,8 +342,8 @@ public static partial class Strings
     public static string StatusToDock => T("StatusToDock", "Put the status bar in the Dock");
     public static string StatusOut => T("StatusOut", "Take the status bar out of the Dock");
     public static string SetDockStyle => T("SetDockStyle", "Dock style");
-    public static string SetDockStyleHint => T("SetDockStyleHint", "Ice: snow and animals; Soft: Neumorphism, buttons rising softly out of the Dock; Aquarium: a fish tank");
-    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Ice", "Soft", "Aquarium"];
+    public static string SetDockStyleHint => T("SetDockStyleHint", "Each its own look: a glass slab, just a line, snow, soft buttons, a fish tank");
+    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Line", "Ice", "Soft", "Aquarium"];
     public static string NewLauncher => T("NewLauncher", "New one-click launch…");
     public static string LauncherOpenAll => T("LauncherOpenAll", "Open them all");
     public static string LauncherChooseApps => T("LauncherChooseApps", "Choose apps…");

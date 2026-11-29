@@ -8,7 +8,7 @@ namespace GlassDock.Core;
 /// <summary>Everything the user can set, stored as %APPDATA%\GlassDock\config.json and edited in the Settings window.</summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 8;
+    public const int CurrentVersion = 9;
     public int Version { get; set; }
 
     /// <summary>Hide the Windows taskbar while GlassDock runs (it comes back on exit, even after a crash).</summary>
@@ -104,14 +104,14 @@ public sealed class DockSettings
     public float Width { get; set; }
     /// <summary>The Dock's height at least (pixels at 100%; 0 = just round its icons, which is also the least it can be).</summary>
     public float Height { get; set; }
+    /// <summary>In a Dock taller than its icons need: how far up they sit (with the line under them), pixels at 100%.</summary>
+    public float IconRise { get; set; }
     public bool Labels { get; set; } = true;
     public bool SystemIcons { get; set; } = true;
     /// <summary>Taskbar-pinned apps (exe paths) removed from the Dock; they still show while running.</summary>
     public List<string> Hidden { get; set; } = [];
-    /// <summary>"glass", "ice" (a slab of ice under the icons and/or a band of it round the Dock, with animals on it) or "aquarium" (a fish tank behind the Dock); the glass slab, the line and the animals are switches of their own.</summary>
+    /// <summary>"glass" (a clear glass slab), "line" (only a line under the icons), "ice" (snow under the icons), "soft" (Neumorphism) or "aquarium" (a fish tank behind the Dock); each look is fixed, the animals are a switch of their own.</summary>
     public string Style { get; set; } = "glass";
-    /// <summary>Ice: how far the band of ice stays from the Dock (pixels at 100%), so the animals walk clear of the icons.</summary>
-    public float IceGap { get; set; } = 22;
     /// <summary>The animals on the Dock (on the ice, the line, or the slab's top edge): "all", "king", "penguin", "yeti", "bigyeti" or "none".</summary>
     public string Critter { get; set; } = "none";
     /// <summary>What the animals do: "mix" (walk, slip, slide, now and then dance), "walk", "roll" (curl up and slide about) or "dance".</summary>
@@ -122,9 +122,8 @@ public sealed class DockSettings
     public float TankHeight { get; set; } = 46;
     /// <summary>A picture of the user's own for the All apps icon (a full path), or null for the drawn one.</summary>
     public string? AllAppsIcon { get; set; }
-    /// <summary>The Dock's background slab; off = icons float on their own.</summary>
+    /// <summary>Older settings' switches for the glass slab and the line, read once to pick the style (version 9); each style's look is fixed now.</summary>
     public bool Background { get; set; } = true;
-    /// <summary>A line under the icons (a slab of ice in the ice style).</summary>
     public bool Shelf { get; set; }
     /// <summary>How far below the icons that line sits (pixels at 100%); the animals walk on it, clear of the icons.</summary>
     public float ShelfGap { get; set; } = 30;
@@ -321,6 +320,12 @@ public sealed class ConfigStore
         {
             // Version 8: no animals unless picked (Settings, Dock).
             Config.Dock.Critter = "none";
+        }
+        if (Config.Version < 9)
+        {
+            // Version 9: each style's look is fixed; glass with no slab but the line is the line style now.
+            if (Config.Dock.Style == "glass" && !Config.Dock.Background && Config.Dock.Shelf) Config.Dock.Style = "line";
+            if (Config.Dock.Style == "classic") Config.Dock.Style = "soft";
         }
         // Old step-by-step chains (launch, wait for a window, click a button…) became one-click
         // launchers: the programs they launched, opened together.

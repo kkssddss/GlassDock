@@ -7,9 +7,10 @@ using Vortice.Mathematics;
 namespace GlassDock.Shell.Parts;
 
 /// <summary>
-/// Opens from the Dock controls icon, like the Control Center: the few things changed most, right there:
-/// the Dock's style, how big its icons are, how much they grow under the pointer, and how high the Dock
-/// sits. "More Dock settings…" opens the Dock's page of the Settings window for everything else.
+/// Opens from the Dock controls icon, like the Control Center: the things changed most, right there: the
+/// Dock's style, its icons' size, how much they grow under the pointer and how far apart they are, the
+/// Dock's width and height, how high the icons sit in it, and how high the Dock sits on the screen.
+/// "More Dock settings…" opens the Dock's page of the Settings window for everything else.
 /// </summary>
 public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
 {
@@ -27,8 +28,13 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     [
         new(Strings.SetIconSize, 24, 160, () => D.IconSize, v => D.IconSize = v, v => $"{v:0} px"),
         new(Strings.SetMagnify, 1, 3, () => D.Magnify, v => D.Magnify = v, v => $"{v:0.00}×"),
+        new(Strings.SetGap, 0, 64, () => D.Gap, v => D.Gap = v, v => $"{v:0} px"),
+        new(Strings.SetDockWidth, 0, MathF.Floor(Ctx.Width / S), () => D.Width, v => D.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
+        new(Strings.SetDockTall, 0, 400, () => D.Height, v => D.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
+        new(Strings.SetIconRise, 0, 300, () => D.IconRise, v => D.IconRise = v, v => $"{v:0} px"),
         new(Strings.SetBottom, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => D.BottomMargin, v => D.BottomMargin = v, v => $"{v:0} px"),
     ];
+    const int SliderCount = 7;
 
     // Above the Dock controls icon (kept on the screen), unfolding up from its bottom edge.
     protected override Box Content
@@ -36,7 +42,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
         get
         {
             if (held is { } h) return h;
-            float w = 320 * S, height = (78 + 12 + 16 + 3 * 50 + 12 + 44) * S;
+            float w = 320 * S, height = (78 + 12 + 16 + SliderCount * 50 + 12 + 44) * S;
             var icon = dock.ControlBox;
             float x = Math.Clamp(icon.CenterX - w / 2, 10 * S, Ctx.Width - w - 10 * S);
             return new Box(x, MathF.Max(10 * S, dock.DockTop - 14 * S - height), w, height);
@@ -45,7 +51,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     protected override bool FromBottom => true;
 
     Box StyleTile => new(Content.X, Content.Y, Content.W, 78 * S);
-    Box SliderTile => new(Content.X, StyleTile.Bottom + 12 * S, Content.W, (16 + 3 * 50) * S);
+    Box SliderTile => new(Content.X, StyleTile.Bottom + 12 * S, Content.W, (16 + SliderCount * 50) * S);
     Box MoreTile => new(Content.X, SliderTile.Bottom + 12 * S, Content.W, 44 * S);
     Box StyleBox => new(StyleTile.X + 14 * S, StyleTile.Y + 36 * S, StyleTile.W - 28 * S, 30 * S);
     Box RowBox(int i) => new(SliderTile.X + 14 * S, SliderTile.Y + 8 * S + i * 50 * S, SliderTile.W - 28 * S, 50 * S);
@@ -87,7 +93,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     (Hit, int) HitTest(Vector2 p)
     {
         if (StyleBox.Contains(p)) return (Hit.Style, Math.Clamp((int)((p.X - StyleBox.X) / (StyleBox.W / Dock.Styles.Length)), 0, Dock.Styles.Length - 1));
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < SliderCount; i++)
             if (Track(i).Inflate(6 * S).Contains(p)) return (Hit.Slider, i);
         if (MoreTile.Contains(p)) return (Hit.More, 0);
         return (Hit.None, 0);
@@ -162,7 +168,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     /// <summary>The wheel over a slider nudges it.</summary>
     public override void OnWheel(Vector2 p, int delta)
     {
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < SliderCount; i++)
         {
             if (!Track(i).Inflate(10 * S).Contains(p)) continue;
             var s = Sliders[i];

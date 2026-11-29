@@ -15,6 +15,8 @@ namespace GlassDock.Shell.Parts;
 /// </summary>
 public sealed class Launchpad : ShellPart
 {
+    public override bool SoftSurfaces => false;   // a full-screen page stays frosted glass in every style
+
     // Spread out like iPad / AirDeck: the grid takes a large part of the screen with room between apps.
     int Columns => Ctx.Width >= Ctx.Height * 2 ? 8 : 7;
     const int Rows = 5;

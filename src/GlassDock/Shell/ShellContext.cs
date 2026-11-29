@@ -19,6 +19,8 @@ public sealed class ShellContext
     public required ConfigStore Store { get; init; }
     public required IconCache Icons { get; init; }
     public AppConfig Config => Store.Config;
+    /// <summary>The soft style (Neumorphism) is chosen: the panels and windows are soft surfaces too, not glass.</summary>
+    public bool Soft => Config.Dock.Style == "soft";
     /// <summary>The desktop's files sorted into the folder groups (the host keeps it up to date).</summary>
     public DesktopGroups DesktopGroups { get; } = new();
     /// <summary>The status block (time, CPU / GPU, Control Center) sits in the Dock: its panels open upward from there.</summary>

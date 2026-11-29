@@ -117,12 +117,24 @@ public static unsafe class ShellRenderTest
                 store.Config.Dock = new DockSettings();
                 store.Config.DockExtras = [];
             }
+            // ":soft" (before ":demo"): any picture in the soft style, panels and all.
+            if (panel?.EndsWith(":soft") == true)
+            {
+                panel = panel[..^":soft".Length];
+                store.Config.Dock.Style = "soft";
+            }
             if (panel?.StartsWith("dock-") == true)
             {
                 var look = panel.Split(':');
-                store.Config.Dock.Style = look[0].StartsWith("dock-ice") ? "ice" : look[0] == "dock-aquarium" ? "aquarium" : look[0] == "dock-soft" ? "soft" : "glass";
-                store.Config.Dock.Shelf = look[0] is "dock-ice-slab" or "dock-shelf";
-                store.Config.Dock.Background = look[0] != "dock-ice-slab";
+                store.Config.Dock.Style = look[0] switch
+                {
+                    "dock-ice" or "dock-ice-slab" => "ice",
+                    "dock-aquarium" => "aquarium",
+                    "dock-soft" => "soft",
+                    "dock-line" or "dock-shelf" => "line",
+                    "dock-glass" => "glass",
+                    _ => store.Config.Dock.Style,   // e.g. "dock-quick": the style as it is
+                };
                 store.Config.Dock.BottomMargin = Math.Max(store.Config.Dock.BottomMargin, 60);   // room under the Dock for the ice's front
                 if (look.Length > 1) store.Config.Dock.Critter = look[1];
                 if (look.Length > 2) store.Config.Dock.CritterAction = look[2];
@@ -267,9 +279,11 @@ public static unsafe class ShellRenderTest
                 {
                     var shapes = new List<GlassShape>();
                     part.CollectGlass(shapes);
-                    renderer.Draw(target.Target, w, h, backdrop.View, w, h, blur, Vector2.Zero, shapes.ToArray(), light);
+                    bool soft = ctx.Soft && part.SoftSurfaces;
+                    if (!soft) renderer.Draw(target.Target, w, h, backdrop.View, w, h, blur, Vector2.Zero, shapes.ToArray(), light);
                     canvas.Begin(target.Texture);
                     canvas.Context.Transform = Matrix3x2.Identity;
+                    if (soft) SoftUI.Surfaces(canvas, shapes, ctx.S);
                     part.Draw(canvas);
                     canvas.End();
                 }

@@ -10,7 +10,7 @@ public sealed class SystemPanel : PanelPart
     public SystemPanel(ShellContext ctx) : base(ctx) { }
 
     protected override Box Content => TopBar.PanelSpot(Ctx, 360 * S, 404 * S);
-    protected override bool FromBottom => Ctx.StatusInDock;   // opens upward from the time in the Dock
+    protected override bool FromBottom => TopBar.OpensUp(Ctx);   // opens upward from the time in the Dock (or low on the screen)
     Box CpuTile => new(Content.X, Content.Y, Content.W, 126 * S);
     Box GpuTile => new(Content.X, Content.Y + 138 * S, Content.W, 82 * S);
     Box Small(int i) => new(Content.X + (i % 2) * (Content.W / 2 + 6 * S), Content.Y + 232 * S, Content.W / 2 - 6 * S, 80 * S);

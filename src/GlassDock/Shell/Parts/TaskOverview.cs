@@ -22,6 +22,8 @@ namespace GlassDock.Shell.Parts;
 /// </summary>
 public sealed class TaskOverview : ShellPart
 {
+    public override bool SoftSurfaces => false;   // a full-screen page stays frosted glass in every style
+
     sealed class Item
     {
         public nint Hwnd;

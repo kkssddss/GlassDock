@@ -124,7 +124,6 @@ public static unsafe class PerfTest
             foreach (var style in new[] { "ice", "aquarium" })
             {
                 store.Config.Dock.Style = style;
-                store.Config.Dock.Shelf = true;
                 var sceneDock = new Dock(ctx);
                 ShellPart scene = style == "ice" ? new IceScene(ctx, sceneDock) : new Tank(ctx, sceneDock);
                 for (int i = 0; i < 40; i++) { sceneDock.Tick(0.05f); scene.Tick(0.05f); }
