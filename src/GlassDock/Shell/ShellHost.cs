@@ -151,6 +151,7 @@ public sealed unsafe class ShellHost : IDisposable
         menu.Chosen = action => { CloseMenu(giveBackFocus: true); action?.Invoke(); };
         ctx.OpenSettings = settings.Open;
         ctx.OpenDockSettings = () => { settings.ShowSection(SettingsWindow.Page.Dock); settings.Open(); };
+        ctx.Quit = () => running = false;
         ctx.Restart = () =>
         {
             try

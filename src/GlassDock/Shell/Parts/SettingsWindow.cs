@@ -174,9 +174,7 @@ public sealed class SettingsWindow : ShellPart
             new SliderRow(Strings.SetMagnify, Strings.SetMagnifyHint, 1, 3, () => d.Magnify, v => d.Magnify = v, v => $"{v:0.00}×"),
             new SliderRow(Strings.SetMagnifyRange, Strings.SetMagnifyRangeHint, 1, 8, () => d.MagnifyRange, v => d.MagnifyRange = v, Strings.IconWidths),
             new SliderRow(Strings.SetGap, Strings.SetGapHint, 0, 64, () => d.Gap, v => d.Gap = v, v => $"{v:0} px"),
-            new SliderRow(Strings.SetDockWidth, Strings.SetDockWidthHint, 0, MathF.Floor(Ctx.Width / S), () => d.Width, v => d.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
-            new SliderRow(Strings.SetDockTall, Strings.SetDockTallHint, 0, 400, () => d.Height, v => d.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
-            new SliderRow(Strings.SetIconRise, Strings.SetIconRiseHint, 0, 300, () => d.IconRise, v => d.IconRise = v, v => $"{v:0} px"),
+            .. SizeRows(d),
             // Up to the top of the screen; past a little way up the Dock floats over windows instead of keeping room.
             new SliderRow(Strings.SetBottom, Strings.SetBottomHint, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => d.BottomMargin, v => d.BottomMargin = v, v => $"{v:0} px"),
             new HeaderRow(Strings.HeadIcons),
@@ -187,6 +185,16 @@ public sealed class SettingsWindow : ShellPart
             new ToggleRow(Strings.SetLaunchers, Strings.SetLaunchersHint, () => d.LaunchSection, v => d.LaunchSection = v),
         ]);
         return rows;
+    }
+
+    /// <summary>The Dock's width when the style has something spanning it, its height and the icons' height in it when it has a slab.</summary>
+    IEnumerable<Row> SizeRows(DockSettings d)
+    {
+        if (Dock.HasWidth(d.Style))
+            yield return new SliderRow(Strings.SetDockWidth, Strings.SetDockWidthHint, 0, MathF.Floor(Ctx.Width / S), () => d.Width, v => d.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px");
+        if (!Dock.HasBody(d.Style)) yield break;
+        yield return new SliderRow(Strings.SetDockTall, Strings.SetDockTallHint, 0, 400, () => d.Height, v => d.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px");
+        yield return new SliderRow(Strings.SetIconRise, Strings.SetIconRiseHint, 0, 300, () => d.IconRise, v => d.IconRise = v, v => $"{v:0} px");
     }
 
     /// <summary>The size of everything, the Dynamic Island, the system (taskbar, starting with Windows, language), and what GlassDock is.</summary>
@@ -200,7 +208,8 @@ public sealed class SettingsWindow : ShellPart
         new ButtonRow(Strings.SetIslandHome, Strings.SetIslandHomeHint, Strings.IslandToCenter, () => { C.Appearance.IslandX = 0; C.Appearance.IslandY = 0; Changed(true); }),
         new HeaderRow(Strings.SecSystem),
         new ToggleRow(Strings.SetHideTaskbar, Strings.SetHideTaskbarHint, () => C.HideTaskbar, v => C.HideTaskbar = v),
-        new ToggleRow(Strings.SetAutostart, Strings.SetAutostartHint, () => Autostart.Enabled, v => Autostart.Enabled = v),
+        .. AutostartRows(),
+        new ToggleRow(Strings.SetRunAsAdmin, Strings.SetRunAsAdminHint, () => C.RunAsAdmin && AdminMode.Elevated, SetRunAsAdmin),
         .. LanguageRows(),
         new HeaderRow(Strings.SecAbout),
         new ButtonRow(Strings.AboutTitle, Strings.AboutHint, Strings.OpenHomepage, () => AppLauncher.Open("https://github.com/kkssddss/GlassDock")),
@@ -208,6 +217,31 @@ public sealed class SettingsWindow : ShellPart
     ];
 
     static float Snap(float v, float step) => MathF.Round(v / step) * step;
+
+    /// <summary>Starting with Windows, unless GlassDock runs as administrator (then its task starts it at sign-in).</summary>
+    IEnumerable<Row> AutostartRows()
+    {
+        if (C.RunAsAdmin) yield break;
+        yield return new ToggleRow(Strings.SetAutostart, Strings.SetAutostartHint, () => Autostart.Enabled, v => Autostart.Enabled = v);
+    }
+
+    /// <summary>
+    /// On: Windows asks once, then GlassDock starts again with administrator rights (see AdminMode); said no,
+    /// nothing changes. Off: the task goes and GlassDock starts again without them.
+    /// </summary>
+    void SetRunAsAdmin(bool on)
+    {
+        string exe = Environment.ProcessPath!;
+        C.RunAsAdmin = on;
+        Ctx.Store.Save();
+        if (on)
+        {
+            if (AdminMode.Elevated) AdminMode.Setup(exe, run: false);   // already: only the task is made
+            else if (!AdminMode.RequestOn(exe)) { C.RunAsAdmin = false; Ctx.Store.Save(); }
+            return;
+        }
+        if (AdminMode.Elevated) { AdminMode.TurnOff(exe); Ctx.Quit(); }
+    }
 
     /// <summary>The language, when there's more than English to choose from; changing it starts GlassDock again in it.</summary>
     IEnumerable<Row> LanguageRows()

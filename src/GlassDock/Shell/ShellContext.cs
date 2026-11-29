@@ -76,6 +76,8 @@ public sealed class ShellContext
 
     /// <summary>Opens, or closes again, the Dock's controls (its look: style, size, what's in its scene).</summary>
     public Action ToggleDockControls { get; set; } = () => { };
+    /// <summary>Quits GlassDock (as the Quit menu item does).</summary>
+    public Action Quit { get; set; } = () => { };
     /// <summary>Starts GlassDock again (e.g. in another language): a new copy waits for this one to quit.</summary>
     public Action Restart { get; set; } = () => { };
     /// <summary>Every launchable app, for the Launchpad (the render test's demo mode shows built-in apps only).</summary>

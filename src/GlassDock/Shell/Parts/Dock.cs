@@ -74,7 +74,7 @@ public sealed class Dock : ShellPart
     // The line style's line (the ice style's snow) sits ShelfGap below the icons; the animals walk on it.
     float ShelfRoom => Line ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
     float BottomPad => Line ? PadY * 0.6f : PadY;
-    float DockHeight => MathF.Max(Icon + PadY + ShelfRoom + BottomPad, Math.Clamp(Set.Height, 0, 600) * S);
+    float DockHeight => MathF.Max(Icon + PadY + ShelfRoom + BottomPad, HasBody(Set.Style) ? Math.Clamp(Set.Height, 0, 600) * S : 0);
     /// <summary>The Dock's middle across the screen: the screen's middle, moved as far as the user dragged it (kept on the screen).</summary>
     float CenterX
     {
@@ -85,9 +85,9 @@ public sealed class Dock : ShellPart
         }
     }
     /// <summary>How much wider the Dock is than its icons need (the width the user set); the icons stay in its middle.</summary>
-    float Spare(float content) => MathF.Max(0, MathF.Min(Set.Width * S, Ctx.Width) - content);
+    float Spare(float content) => HasWidth(Set.Style) ? MathF.Max(0, MathF.Min(Set.Width * S, Ctx.Width) - content) : 0;
     /// <summary>In a Dock taller than its icons need, how far up they sit (no further than the room there is).</summary>
-    float Rise => Math.Clamp(Set.IconRise * S, 0, DockHeight - (Icon + PadY + ShelfRoom + BottomPad));
+    float Rise => HasBody(Set.Style) ? Math.Clamp(Set.IconRise * S, 0, DockHeight - (Icon + PadY + ShelfRoom + BottomPad)) : 0;
     /// <summary>Where the line under the icons is drawn.</summary>
     float LineY(Box dock) => dock.Bottom - BottomPad - Rise;
     float IconsBottom(Box dock) => dock.Bottom - BottomPad - ShelfRoom - Rise;
@@ -582,8 +582,8 @@ public sealed class Dock : ShellPart
     bool Stats => Ctx.Config.Appearance.ShowStats;
     string StatsText => $"CPU {Ctx.Stats.CpuPercent:0}%  GPU {Ctx.Stats.GpuPercent:0}%";
     // Widths from the widest text it can show, so the Dock doesn't twitch as the numbers change.
-    float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + 16 * S : 0;
-    float TimeW => Ringed ? RingSize + 8 * S : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + 18 * S;
+    float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + 8 * S : 0;
+    float TimeW => Ringed ? RingSize + 4 * S : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + 10 * S;
     bool Ringed => Ctx.Config.Appearance.ClockFace != "digital";
     /// <summary>The ring round the time: as tall as the Dock allows round the icons' row.</summary>
     float RingSize => MathF.Min(Icon * 1.3f, Icon + 2 * PadY - 3 * S);
@@ -598,8 +598,8 @@ public sealed class Dock : ShellPart
         }
     }
     int ringSecond = -1;
-    float CcW => Icon * 0.8f;
-    float StatusW => StatsW + TimeW + CcW + 6 * S;
+    float CcW => Icon * 0.62f;
+    float StatusW => StatsW + TimeW + CcW + 2 * S;
 
     Box StatusPartBox(Box slot, StatusPart part)
     {
@@ -607,9 +607,9 @@ public sealed class Dock : ShellPart
         return part switch
         {
             StatusPart.Stats => new Box(slot.X, y, StatsW, h),
-            StatusPart.Time when Ringed => new Box(slot.X + StatsW + 4 * S, slot.CenterY - RingSize / 2, RingSize, RingSize),
+            StatusPart.Time when Ringed => new Box(slot.X + StatsW + 2 * S, slot.CenterY - RingSize / 2, RingSize, RingSize),
             StatusPart.Time => new Box(slot.X + StatsW, y, TimeW, h),
-            StatusPart.ControlCenter => new Box(slot.X + StatsW + TimeW + 6 * S, y, CcW, h),
+            StatusPart.ControlCenter => new Box(slot.X + StatsW + TimeW + 2 * S, y, CcW, h),
             _ => default,
         };
     }
@@ -732,6 +732,11 @@ public sealed class Dock : ShellPart
 
     /// <summary>The Dock's styles, in the order the settings offer them.</summary>
     public static readonly string[] Styles = ["none", "glass", "line", "ice", "soft", "aquarium"];
+
+    /// <summary>A style with something spanning the Dock (a slab, a line, snow, a tank): its width can be set.</summary>
+    public static bool HasWidth(string style) => style != "none";
+    /// <summary>A style with a slab: its height, and how high the icons sit in it, can be set.</summary>
+    public static bool HasBody(string style) => style is "glass" or "soft";
 
     // Each style's look is fixed: the glass slab is the glass style's, the line the line style's (the snow
     // the ice style's), the soft slab the soft style's and the tank the aquarium's.

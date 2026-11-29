@@ -14,6 +14,9 @@ public sealed class AppConfig
     /// <summary>Hide the Windows taskbar while GlassDock runs (it comes back on exit, even after a crash).</summary>
     public bool HideTaskbar { get; set; } = true;
 
+    /// <summary>Run with administrator rights through a scheduled task, to control apps that run as administrator (see AdminMode).</summary>
+    public bool RunAsAdmin { get; set; }
+
     /// <summary>
     /// Learn the tray icons the way the taskbar does (see Apps.TrayHost), so the tray's clicks
     /// and right-clicks are the programs' own. Off: they are GlassDock's best guesses.
@@ -417,9 +420,19 @@ public static class Autostart
         }
         set
         {
-            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (value) key.SetValue(Name, $"\"{Environment.ProcessPath}\"");
-            else key.DeleteValue(Name, false);
+            if (value) Set(Environment.ProcessPath!);
+            else
+            {
+                using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+                key.DeleteValue(Name, false);
+            }
         }
+    }
+
+    /// <summary>Start <paramref name="exe"/> with Windows.</summary>
+    public static void Set(string exe)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        key.SetValue(Name, $"\"{exe}\"");
     }
 }

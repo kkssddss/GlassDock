@@ -383,6 +383,8 @@ public static partial class Strings
     public static string GroupOther => T("GroupOther", "Other");
     public static string StatusHome => T("StatusHome", "Put the status bar back at the top right");
     public static string SetAutostartHint => T("SetAutostartHint", "Opens GlassDock when you sign in");
+    public static string SetRunAsAdmin => T("SetRunAsAdmin", "Run as administrator");
+    public static string SetRunAsAdminHint => T("SetRunAsAdminHint", "To control apps that run as administrator (e.g. games); Windows asks once");
     public static string OpenFolder => T("OpenFolder", "Open log folder");
     // The Settings window's pages and headings.
     public static string SecDock => T("SecDock", "Dock");

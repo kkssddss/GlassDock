@@ -80,12 +80,15 @@ static class Program
             File.WriteAllLines(args[1], lines);
             return 0;
         }
+        // With administrator rights (Windows asked): make the task that runs GlassDock with them, and start it.
+        if (args.Length == 1 && args[0] == "--admin-setup")
+            return AdminMode.Setup(Environment.ProcessPath!);
         if (args.Length >= 2 && args[0] == "--live-test")
             return Diagnostics.LiveTest.Run(args[1], args.Length > 2 && int.TryParse(args[2], out int s) ? s : 30);
 
         // Anything else that looks like a switch is a mistake (e.g. an older build given a newer test flag):
         // never fall through to starting the shell, which would take over the screen.
-        if (args.Any(a => a.StartsWith("--", StringComparison.Ordinal) && a is not ("--wait" or "--no-elevate")))   // --no-elevate: from older builds
+        if (args.Any(a => a.StartsWith("--", StringComparison.Ordinal) && a is not ("--wait" or "--admin" or "--replace" or "--no-elevate")))   // --no-elevate: from older builds
         {
             Log.Write("unknown arguments, not starting: " + string.Join(' ', args));
             return 2;
@@ -93,12 +96,31 @@ static class Program
 
         Win32.SetProcessDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+        // Run as administrator: started without those rights, this copy has the task start it with them
+        // (no question asked), unless GlassDock is running already.
+        bool viaTask = args.Contains("--admin");
+        if (!AdminMode.Elevated && !viaTask && RunsAsAdmin())
+        {
+            if (AdminMode.TaskCommand() is string task && task.Equals(Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+            {
+                using var running = new Mutex(false, TaskbarHider.MutexName);
+                bool free;
+                try { free = running.WaitOne(0); }
+                catch (AbandonedMutexException) { free = true; }
+                if (free) { running.ReleaseMutex(); AdminMode.RunTask(); }
+                return 0;
+            }
+            Log.Write("admin mode: the task runs another copy; this one runs without administrator rights");
+        }
+
         using var mutex = new Mutex(false, TaskbarHider.MutexName);
         bool owned;
         try { owned = mutex.WaitOne(args.Contains("--wait") ? 10000 : 0); }
         catch (AbandonedMutexException) { owned = true; }
-        if (!owned) owned = TakeOver(mutex);
+        // Started by the task, or told to replace the running copy (an update through a fixed path): it takes over even from this same copy.
+        if (!owned) owned = TakeOver(mutex, force: viaTask || args.Contains("--replace"));
         if (!owned) return 0;   // this same copy is already running
+        Log.Write($"started: {Environment.ProcessPath}{(AdminMode.Elevated ? " (administrator)" : "")}");
 
         // Whatever happens, give the taskbar and any hidden windows back.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -114,7 +136,7 @@ static class Program
         if (store.FirstRun) Welcome();
 
         // Keep "start with Windows" pointing at this copy when GlassDock was moved or updated.
-        try { if (Autostart.Enabled && !Autostart.PointsTo(Environment.ProcessPath!)) Autostart.Enabled = true; }
+        try { if (!store.Config.RunAsAdmin && Autostart.Enabled && !Autostart.PointsTo(Environment.ProcessPath!)) Autostart.Enabled = true; }
         catch (Exception e) { Log.Write("autostart: " + e.Message); }
 
         try
@@ -155,7 +177,19 @@ static class Program
     /// item does (WM_QUIT to its UI thread: it gives the taskbar back and saves), and this
     /// one takes over once it has. Starting the same copy again changes nothing.
     /// </summary>
-    static bool TakeOver(Mutex mutex)
+    /// <summary>Whether the settings say to run as administrator (read before anything else starts).</summary>
+    static bool RunsAsAdmin()
+    {
+        try
+        {
+            var peek = new ConfigStore();
+            peek.Load();
+            return peek.Config.RunAsAdmin;
+        }
+        catch (Exception) { return false; }
+    }
+
+    static bool TakeOver(Mutex mutex, bool force = false)
     {
         string me = Environment.ProcessPath ?? "";
         var other = new HashSet<uint>();
@@ -166,7 +200,7 @@ static class Program
                 if (p.Id == Environment.ProcessId) continue;
                 string? path = null;
                 try { path = p.MainModule?.FileName; } catch (Exception) { }
-                if (path is not null && !path.Equals(me, StringComparison.OrdinalIgnoreCase)) other.Add((uint)p.Id);
+                if (force || path is not null && !path.Equals(me, StringComparison.OrdinalIgnoreCase)) other.Add((uint)p.Id);
             }
         }
         if (other.Count == 0) return false;

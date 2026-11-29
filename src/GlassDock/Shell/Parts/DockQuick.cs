@@ -24,17 +24,28 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
 
     DockSettings D => Ctx.Config.Dock;
 
-    Slider[] Sliders =>
-    [
-        new(Strings.SetIconSize, 24, 160, () => D.IconSize, v => D.IconSize = v, v => $"{v:0} px"),
-        new(Strings.SetMagnify, 1, 3, () => D.Magnify, v => D.Magnify = v, v => $"{v:0.00}×"),
-        new(Strings.SetGap, 0, 64, () => D.Gap, v => D.Gap = v, v => $"{v:0} px"),
-        new(Strings.SetDockWidth, 0, MathF.Floor(Ctx.Width / S), () => D.Width, v => D.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
-        new(Strings.SetDockTall, 0, 400, () => D.Height, v => D.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"),
-        new(Strings.SetIconRise, 0, 300, () => D.IconRise, v => D.IconRise = v, v => $"{v:0} px"),
-        new(Strings.SetBottom, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => D.BottomMargin, v => D.BottomMargin = v, v => $"{v:0} px"),
-    ];
-    const int SliderCount = 7;
+    /// <summary>Only what the style uses: a width for something spanning the Dock, a height for a slab.</summary>
+    Slider[] Sliders
+    {
+        get
+        {
+            var list = new List<Slider>
+            {
+                new(Strings.SetIconSize, 24, 160, () => D.IconSize, v => D.IconSize = v, v => $"{v:0} px"),
+                new(Strings.SetMagnify, 1, 3, () => D.Magnify, v => D.Magnify = v, v => $"{v:0.00}×"),
+                new(Strings.SetGap, 0, 64, () => D.Gap, v => D.Gap = v, v => $"{v:0} px"),
+            };
+            if (Dock.HasWidth(D.Style)) list.Add(new(Strings.SetDockWidth, 0, MathF.Floor(Ctx.Width / S), () => D.Width, v => D.Width = v, v => v < 1 ? Strings.Auto : $"{v:0} px"));
+            if (Dock.HasBody(D.Style))
+            {
+                list.Add(new(Strings.SetDockTall, 0, 400, () => D.Height, v => D.Height = v, v => v < 1 ? Strings.Auto : $"{v:0} px"));
+                list.Add(new(Strings.SetIconRise, 0, 300, () => D.IconRise, v => D.IconRise = v, v => $"{v:0} px"));
+            }
+            list.Add(new(Strings.SetBottom, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => D.BottomMargin, v => D.BottomMargin = v, v => $"{v:0} px"));
+            return [.. list];
+        }
+    }
+    int SliderCount => Sliders.Length;
 
     // Above the Dock controls icon (kept on the screen), unfolding up from its bottom edge.
     protected override Box Content
