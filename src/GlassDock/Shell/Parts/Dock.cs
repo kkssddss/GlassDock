@@ -582,8 +582,11 @@ public sealed class Dock : ShellPart
     bool Stats => Ctx.Config.Appearance.ShowStats;
     string StatsText => $"CPU {Ctx.Stats.CpuPercent:0}%  GPU {Ctx.Stats.GpuPercent:0}%";
     // Widths from the widest text it can show, so the Dock doesn't twitch as the numbers change.
-    float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + 8 * S : 0;
-    float TimeW => Ringed ? RingSize + 4 * S : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + 10 * S;
+    float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + 14 * S : 0;
+    float TimeW => Ringed ? RingSize : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + 16 * S;
+    /// <summary>Between the figures, the time and the switch (wider in the soft style: each is a button with shadows).</summary>
+    float StatusGap => (Soft ? 10 : 6) * S;
+    float StatsSpan => Stats ? StatsW + StatusGap : 0;
     bool Ringed => Ctx.Config.Appearance.ClockFace != "digital";
     /// <summary>The ring round the time: as tall as the Dock allows round the icons' row.</summary>
     float RingSize => MathF.Min(Icon * 1.3f, Icon + 2 * PadY - 3 * S);
@@ -598,8 +601,8 @@ public sealed class Dock : ShellPart
         }
     }
     int ringSecond = -1;
-    float CcW => Icon * 0.62f;
-    float StatusW => StatsW + TimeW + CcW + 2 * S;
+    float CcW => Icon * 0.72f;
+    float StatusW => StatsSpan + TimeW + StatusGap + CcW;
 
     Box StatusPartBox(Box slot, StatusPart part)
     {
@@ -607,9 +610,9 @@ public sealed class Dock : ShellPart
         return part switch
         {
             StatusPart.Stats => new Box(slot.X, y, StatsW, h),
-            StatusPart.Time when Ringed => new Box(slot.X + StatsW + 2 * S, slot.CenterY - RingSize / 2, RingSize, RingSize),
-            StatusPart.Time => new Box(slot.X + StatsW, y, TimeW, h),
-            StatusPart.ControlCenter => new Box(slot.X + StatsW + TimeW + 2 * S, y, CcW, h),
+            StatusPart.Time when Ringed => new Box(slot.X + StatsSpan, slot.CenterY - RingSize / 2, RingSize, RingSize),
+            StatusPart.Time => new Box(slot.X + StatsSpan, y, TimeW, h),
+            StatusPart.ControlCenter => new Box(slot.X + StatsSpan + TimeW + StatusGap, y, CcW, h),
             _ => default,
         };
     }
@@ -1638,7 +1641,9 @@ public sealed class Dock : ShellPart
                     (Strings.NewLauncherFromFiles, () => Ask(Strings.PickApps, AppFilters, true, NewLauncher)), (null, null), .. DockItems()]);
                 break;
             case Kind.Status:
-                Ctx.ShowMenu([(Strings.StatusOut, () => { Ctx.Config.Appearance.StatusPlace = "free"; Ctx.SetPanel(null); Ctx.Store.Save(); Ctx.ApplySettings(true); }),
+                Ctx.ShowMenu([(Ctx.Config.Appearance.ShowStats ? Strings.StatsHide : Strings.StatsShow,
+                        () => { Ctx.Config.Appearance.ShowStats = !Ctx.Config.Appearance.ShowStats; Ctx.Store.Save(); Ctx.ApplySettings(true); }),
+                    (Strings.StatusOut, () => { Ctx.Config.Appearance.StatusPlace = "free"; Ctx.SetPanel(null); Ctx.Store.Save(); Ctx.ApplySettings(true); }),
                     (null, null), .. DockItems()]);
                 break;
             case Kind.AllApps:

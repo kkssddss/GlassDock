@@ -288,7 +288,9 @@ public static unsafe class ShellRenderTest
                     canvas.Begin(target.Texture);
                     canvas.Context.Transform = Matrix3x2.Identity;
                     if (soft) SoftUI.Surfaces(canvas, shapes, ctx.S);
+                    Widgets.Soft = soft;
                     part.Draw(canvas);
+                    Widgets.Soft = false;
                     canvas.End();
                 }
                 ImageFile.SavePng(frames > 0 ? Path.ChangeExtension(outputPath, null) + $"-{frame:00}.png" : outputPath, TextureIO.Download(gpu, target));

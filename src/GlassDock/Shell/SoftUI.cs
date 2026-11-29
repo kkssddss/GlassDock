@@ -31,6 +31,8 @@ public static class SoftUI
     public static float Clear { get; private set; }
     /// <summary>How round corners are, as a share of a button's size: from almost square (0.05) to round (0.5).</summary>
     public static float Corner { get; private set; } = 0.2f;
+    /// <summary>A slider's filled part: dark on the light tone, light on the dark one.</summary>
+    public static Color4 Filled => DarkTone ? new Color4(0.82f, 0.82f, 0.84f, 0.9f) : new Color4(0.22f, 0.22f, 0.24f, 0.85f);
     /// <summary>For what's on: a calm blue; a quieter mark: grey.</summary>
     public static readonly Color4 Accent = new(0.29f, 0.56f, 0.89f, 1), Mark = new(0.38f, 0.38f, 0.41f, 1);
 

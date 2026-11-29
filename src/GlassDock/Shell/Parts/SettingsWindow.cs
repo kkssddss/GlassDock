@@ -299,7 +299,7 @@ public sealed class SettingsWindow : ShellPart
         c.Line(new Vector2(cb.CenterX + 5 * S, cb.CenterY - 5 * S), new Vector2(cb.CenterX - 5 * S, cb.CenterY + 5 * S), Ink.Primary, 1.6f * S);
 
         var names = SectionNames;
-        if (Ctx.Soft) { var sb = Sidebar; SoftUI.Raised(c, sb, 18 * S, 4 * S, 10 * S, pressed: true); }
+        if (Ctx.Soft) SoftUI.Groove(c, new Vector2(Sidebar.Right + 6 * S, Sidebar.Y + 8 * S), new Vector2(Sidebar.Right + 6 * S, Sidebar.Bottom - 8 * S), S);
         for (int i = 0; i < names.Length; i++)
         {
             var b = SectionBox(i);
@@ -338,7 +338,8 @@ public sealed class SettingsWindow : ShellPart
                     break;
                 }
                 case ToggleRow t:
-                    Switch(c, new Box(ctl.Right - 52 * S, ctl.Y, 52 * S, 30 * S), t.Get());
+                    if (Ctx.Soft) Widgets.SoftSwitch(c, new Box(ctl.Right - 52 * S, ctl.Y, 52 * S, 30 * S), t.Get());
+                    else Switch(c, new Box(ctl.Right - 52 * S, ctl.Y, 52 * S, 30 * S), t.Get());
                     break;
                 case ChoiceRow ch:
                     Widgets.Segmented(c, ChoiceBox(rows, i, ch.Options.Length), ch.Options, ch.Get(), S);
@@ -346,6 +347,7 @@ public sealed class SettingsWindow : ShellPart
                 case ButtonRow btn:
                 {
                     var b = new Box(ctl.Right - 150 * S, ctl.Y, 150 * S, 30 * S);
+                    if (Ctx.Soft) { Widgets.SoftButton(c, b, btn.Button, false, S); break; }
                     c.FillRoundRect(b.X, b.Y, b.W, b.H, b.H / 2, hover.row == i ? new Color4(1, 1, 1, 0.26f) : Ink.Fill);
                     c.Text(btn.Button, b.X, b.Y, b.W, b.H, 12.5f * S, Ink.Primary, align: TextAlignment.Center);
                     break;

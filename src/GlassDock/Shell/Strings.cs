@@ -351,6 +351,8 @@ public static partial class Strings
     public static string[] ClockFaces => [T("ClockFaces.1", "Ring"), T("ClockFaces.2", "Numbers only")];
     public static string StatusToDock => T("StatusToDock", "Put the status bar in the Dock");
     public static string StatusOut => T("StatusOut", "Take the status bar out of the Dock");
+    public static string StatsHide => T("StatsHide", "Hide CPU / GPU");
+    public static string StatsShow => T("StatsShow", "Show CPU / GPU");
     public static string SetDockStyle => T("SetDockStyle", "Dock style");
     public static string SetDockStyleHint => T("SetDockStyleHint", "Each its own look: just the icons, a glass slab, a line, snow, soft buttons, a fish tank");
     public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Plain", "Glass", "Line", "Ice", "Soft", "Aquarium"];

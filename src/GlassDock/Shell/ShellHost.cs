@@ -463,7 +463,9 @@ public sealed unsafe class ShellHost : IDisposable
         canvas.Begin(texture);
         canvas.Context.Transform = Matrix3x2.CreateTranslation(-r.X, -r.Y);
         if (soft) SoftUI.Surfaces(canvas, shapes, ctx.S);
+        Widgets.Soft = soft;
         w.Part.Draw(canvas);
+        Widgets.Soft = false;
         canvas.End();
         w.Surface.Present();
     }
