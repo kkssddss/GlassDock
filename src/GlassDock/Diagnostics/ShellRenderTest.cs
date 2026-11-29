@@ -117,12 +117,15 @@ public static unsafe class ShellRenderTest
                 store.Config.Dock = new DockSettings();
                 store.Config.DockExtras = [];
             }
-            // ":soft" (before ":demo"): any picture in the soft style, panels and all.
-            if (panel?.EndsWith(":soft") == true)
+            // ":soft" (before ":demo"): any picture in the soft style, panels and all; ":clear" also see-through,
+            // ":digital" with the time in numbers.
+            foreach (var (tag, set) in new (string, Action)[]
             {
-                panel = panel[..^":soft".Length];
-                store.Config.Dock.Style = "soft";
-            }
+                (":digital", () => store.Config.Appearance.ClockFace = "digital"),
+                (":clear", () => store.Config.Dock.SoftClear = 0.55f),
+                (":soft", () => store.Config.Dock.Style = "soft"),
+            })
+                if (panel?.EndsWith(tag) == true) { panel = panel[..^tag.Length]; set(); }
             if (panel?.StartsWith("dock-") == true)
             {
                 var look = panel.Split(':');
@@ -281,7 +284,7 @@ public static unsafe class ShellRenderTest
                     var shapes = new List<GlassShape>();
                     part.CollectGlass(shapes);
                     bool soft = ctx.Soft && part.SoftSurfaces;
-                    if (!soft) renderer.Draw(target.Target, w, h, backdrop.View, w, h, blur, Vector2.Zero, shapes.ToArray(), light);
+                    if (!soft || SoftUI.Clear > 0.01f) renderer.Draw(target.Target, w, h, backdrop.View, w, h, blur, Vector2.Zero, soft ? SoftUI.Frosted(shapes) : shapes.ToArray(), light);
                     canvas.Begin(target.Texture);
                     canvas.Context.Transform = Matrix3x2.Identity;
                     if (soft) SoftUI.Surfaces(canvas, shapes, ctx.S);

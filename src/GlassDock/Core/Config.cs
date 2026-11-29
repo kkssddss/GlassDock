@@ -110,12 +110,18 @@ public sealed class DockSettings
     public string SoftTone { get; set; } = "light";
     /// <summary>The soft style's depth: how strongly things rise out of the surface (1 = as designed, 0 = flat).</summary>
     public float SoftDepth { get; set; } = 1;
+    /// <summary>The soft style: how white its surface is (0 a mid grey, 1 nearly white; in the dark tone, nearly black to slate).</summary>
+    public float SoftLight { get; set; } = 0.5f;
+    /// <summary>The soft style: how much of the desktop shows through its surfaces, frosted (0 solid, up to 0.8).</summary>
+    public float SoftClear { get; set; }
+    /// <summary>The soft style: how round its corners are (0 nearly square, 1 round).</summary>
+    public float SoftRound { get; set; } = 0.33f;
     public bool Labels { get; set; } = true;
     public bool SystemIcons { get; set; } = true;
     /// <summary>Taskbar-pinned apps (exe paths) removed from the Dock; they still show while running.</summary>
     public List<string> Hidden { get; set; } = [];
-    /// <summary>"glass" (a clear glass slab), "line" (only a line under the icons), "ice" (snow under the icons), "soft" (Neumorphism) or "aquarium" (a fish tank behind the Dock); each look is fixed, the animals are a switch of their own.</summary>
-    public string Style { get; set; } = "glass";
+    /// <summary>"none" (just the icons), "glass" (a clear glass slab), "line" (only a line under the icons), "ice" (snow under the icons), "soft" (Neumorphism) or "aquarium" (a fish tank behind the Dock); each look is fixed, the animals are a switch of their own.</summary>
+    public string Style { get; set; } = "none";
     /// <summary>The animals on the Dock (on the ice, the line, or the slab's top edge): "all", "king", "penguin", "yeti", "bigyeti" or "none".</summary>
     public string Critter { get; set; } = "none";
     /// <summary>What the animals do: "mix" (walk, slip, slide, now and then dance), "walk", "roll" (curl up and slide about) or "dance".</summary>

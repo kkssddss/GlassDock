@@ -267,6 +267,12 @@ public static partial class Strings
     public static string SetSoftTone => T("SetSoftTone", "Tone");
     public static string SetSoftToneHint => T("SetSoftToneHint", "Light grey, or dark: easier on the eyes over a dark wallpaper");
     public static string[] SoftTones => [T("SoftToneLight", "Light"), T("SoftToneDark", "Dark")];
+    public static string SetSoftLight => T("SetSoftLight", "Whiteness");
+    public static string SetSoftLightHint => T("SetSoftLightHint", "How white the surface is");
+    public static string SetSoftClear => T("SetSoftClear", "See-through");
+    public static string SetSoftClearHint => T("SetSoftClearHint", "0 is solid; higher lets the desktop show through, frosted");
+    public static string SetSoftRound => T("SetSoftRound", "Roundness");
+    public static string SetSoftRoundHint => T("SetSoftRoundHint", "From square corners to round buttons");
     public static string SetSoftDepth => T("SetSoftDepth", "Depth");
     public static string SetSoftDepthHint => T("SetSoftDepthHint", "How strongly the buttons and panels rise out");
     public static string SetIconRiseHint => T("SetIconRiseHint", "In a taller Dock: how far up the icons sit");
@@ -346,8 +352,8 @@ public static partial class Strings
     public static string StatusToDock => T("StatusToDock", "Put the status bar in the Dock");
     public static string StatusOut => T("StatusOut", "Take the status bar out of the Dock");
     public static string SetDockStyle => T("SetDockStyle", "Dock style");
-    public static string SetDockStyleHint => T("SetDockStyleHint", "Each its own look: a glass slab, just a line, snow, soft buttons, a fish tank");
-    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Line", "Ice", "Soft", "Aquarium"];
+    public static string SetDockStyleHint => T("SetDockStyleHint", "Each its own look: just the icons, a glass slab, a line, snow, soft buttons, a fish tank");
+    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Plain", "Glass", "Line", "Ice", "Soft", "Aquarium"];
     public static string NewLauncher => T("NewLauncher", "New one-click launch…");
     public static string LauncherOpenAll => T("LauncherOpenAll", "Open them all");
     public static string LauncherChooseApps => T("LauncherChooseApps", "Choose apps…");

@@ -95,12 +95,10 @@ public abstract class PanelPart : ShellPart
     protected virtual bool FromBottom => false;
     float Edge => FromBottom ? Content.Bottom : Content.Y;
     public override Box Bounds => Content.Inflate(30 * S);
-    // The window region also clips drawing: nothing of the panel past the edge it unfolds from (its glass's
-    // shadow included; a soft surface's shadows go a little past it, or they'd be cut off in a straight line).
-    float SoftReach => Ctx.Soft && SoftSurfaces ? 14 * S : 0;
+    // The window region also clips drawing: nothing of the panel (shadows included) past the edge it unfolds from.
     public override IEnumerable<Box> HitAreas => FromBottom
-        ? [new Box(Bounds.X, Bounds.Y, Bounds.W, Content.Bottom + SoftReach - Bounds.Y)]
-        : [new Box(Bounds.X, Content.Y - SoftReach, Bounds.W, Bounds.Bottom - Content.Y + SoftReach)];
+        ? [new Box(Bounds.X, Bounds.Y, Bounds.W, Content.Bottom - Bounds.Y)]
+        : [new Box(Bounds.X, Content.Y, Bounds.W, Bounds.Bottom - Content.Y)];
     public override bool Visible => progress.Target > 0 || progress.Value > 0.01f;
     public override bool Activatable => true;
 

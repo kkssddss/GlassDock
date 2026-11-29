@@ -66,11 +66,13 @@ Rendered offscreen with built-in Windows apps and plain names (no personal data)
   and a link to the rest of the Dock's settings.
 - **Icon and text colors follow what's behind the Dock.**
 - **Styles**:
+  - **Plain**: just the icons.
   - **Glass**: a clear liquid glass slab.
   - **Line**: no slab, just a thin line under the icons.
   - **Ice**: snow under the icons. Penguins and yetis can walk, slide and roll across it.
   - **Soft**: Neumorphism. A light grey slab with each icon on a button raised softly out of it;
-    the panels and the Settings window turn soft too.
+    the panels and the Settings window turn soft too. Its tone, whiteness, see-through, depth and
+    roundness can be set.
   - **Aquarium**: a fish tank behind the Dock, with adjustable height.
 
 ### Top right

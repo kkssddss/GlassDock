@@ -373,7 +373,7 @@ public sealed unsafe class ShellHost : IDisposable
                 // (the Dock without its slab has none, nor has the animals' window).
                 shapes.Clear();
                 part.CollectGlass(shapes);
-                bool glassy = shapes.Count > 0 && !(ctx.Soft && part.SoftSurfaces);   // soft surfaces don't show what's behind them
+                bool glassy = shapes.Count > 0 && (!(ctx.Soft && part.SoftSurfaces) || SoftUI.Clear > 0.01f);   // solid soft surfaces don't show what's behind them
                 bool relight = cursorMoved && w.Shown && glassy && Relight(w);
                 bool visible = part.Visible && !(hiddenForFullscreen && (part == bar || part == dock || part == desktopFolders || part == animals || part == tank));
                 if (!visible) { w.Hide(); continue; }
@@ -457,7 +457,8 @@ public sealed unsafe class ShellHost : IDisposable
 
         // No glass until what's behind it has been captured and blurred once (right after start).
         bool soft = ctx.Soft && w.Part.SoftSurfaces;
-        if (blur.Ready && !soft) renderer.Draw(view, (int)r.W, (int)r.H, desktop.View, width, height, blur, new Vector2(r.X, r.Y), local, light);
+        if (blur.Ready && (!soft || SoftUI.Clear > 0.01f))   // see-through soft surfaces lie on frosted glass
+            renderer.Draw(view, (int)r.W, (int)r.H, desktop.View, width, height, blur, new Vector2(r.X, r.Y), soft ? SoftUI.Frosted(local) : local, light);
         canvas.Begin(texture);
         canvas.Context.Transform = Matrix3x2.CreateTranslation(-r.X, -r.Y);
         if (soft) SoftUI.Surfaces(canvas, shapes, ctx.S);

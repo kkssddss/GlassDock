@@ -450,21 +450,18 @@ public sealed class Dock : ShellPart
             // The window region takes clicks and also clips drawing, so it covers what is drawn
             // (the Dock, the ice and the animals, a magnified or bouncing icon) and nothing
             // more: clicks anywhere else go to the windows behind.
-            // In the soft style everything also has its soft shadows round it, which the region mustn't cut off
-            // (cut, they showed as grey rectangles).
-            float shadow = Soft ? 16 * S : 0;
-            yield return dock.Inflate(Soft ? shadow : 4 * S);
+            yield return dock.Inflate(4 * S);
             if (Iced)
                 foreach (var area in rink.IceCovered) yield return area;
             for (int i = 0; i < slots.Count; i++)
             {
                 var icon = IconBox(i);
-                float reach = Soft ? icon.W * 0.25f : 0;   // a soft button's shadows: its offset and blur
+                float reach = Soft ? icon.W * 0.25f : 0;   // a soft button's shadows, which the region mustn't cut off
                 if (slots[i].Scale.Value > 1.02f) yield return icon.Inflate(reach);
                 if (MathF.Abs(slots[i].Bounce.Value) > 0.003f) yield return icon.Offset(0, slots[i].Bounce.Value * Icon).Inflate(reach);
             }
-            if (ShowLabel) yield return LabelBox(hover).Inflate(shadow);
-            if (TimeCard is { } card) yield return card.Inflate(2 * S + shadow);
+            if (ShowLabel) yield return LabelBox(hover);
+            if (TimeCard is { } card) yield return card.Inflate(2 * S);
             if (dragging) yield return new Box(dragPos.X - Icon, dragPos.Y - Icon, 2 * Icon, 2 * Icon);
         }
     }
@@ -667,10 +664,11 @@ public sealed class Dock : ShellPart
             if (b.W <= 0) continue;
             if (Soft)
             {
-                // each on a button of its own: the time and the switch round ones, the figures a pill
-                var button = part == StatusPart.Stats ? b : Round(b);
+                // each on a button of its own, as wide as it needs: the ring clock a round one, the switch a square
+                var button = part == StatusPart.ControlCenter || part == StatusPart.Time && Ringed ? Round(b) : b;
                 bool down = pressed && StatusAt(pressPos) == part && pressedSlot == slots.FindIndex(s => s.Kind == Kind.Status);
-                SoftUI.Raised(c, button, part == StatusPart.Stats ? button.H * 0.3f : button.H / 2, button.H * 0.09f, button.H * 0.11f, pressed: down);
+                float r = part == StatusPart.Time && Ringed ? button.H / 2 : MathF.Min(button.H / 2, button.H * SoftUI.Corner);
+                SoftUI.Raised(c, button, r, button.H * 0.09f, button.H * 0.11f, pressed: down);
                 continue;
             }
             bool open = Ctx.OpenPanel == PanelOf(part);
@@ -733,7 +731,7 @@ public sealed class Dock : ShellPart
     // ---------- drawing ----------
 
     /// <summary>The Dock's styles, in the order the settings offer them.</summary>
-    public static readonly string[] Styles = ["glass", "line", "ice", "soft", "aquarium"];
+    public static readonly string[] Styles = ["none", "glass", "line", "ice", "soft", "aquarium"];
 
     // Each style's look is fixed: the glass slab is the glass style's, the line the line style's (the snow
     // the ice style's), the soft slab the soft style's and the tank the aquarium's.
@@ -788,7 +786,7 @@ public sealed class Dock : ShellPart
     public override void CollectGlass(List<GlassShape> shapes)
     {
         var d = DockBox;
-        if (Slab)
+        if (Slab || Soft)
         {
             shapes.Add(GlassShape.Create(d.X, d.Y, d.W, d.H, Radius(d), GlassStyle.Clear(S)));
         }
@@ -805,8 +803,7 @@ public sealed class Dock : ShellPart
     {
         var dock = DockBox;
         float floor = LineY(dock);
-        if (Soft) DrawSoftSlab(c, dock);
-        else if (Line && !Iced)
+        if (Line && !Iced)
         {
             // A thin shelf the icons stand on, with a soft glow.
             c.Line(new Vector2(dock.X + PadX * 0.6f, floor), new Vector2(dock.Right - PadX * 0.6f, floor), new Color4(1, 1, 1, 0.16f), 4 * S);
@@ -821,7 +818,7 @@ public sealed class Dock : ShellPart
             if (slot.Kind == Kind.Status) { DrawStatus(c, icon); continue; }
             if (slot.Kind == Kind.Tray)
             {
-                if (Soft) DrawSoftButton(c, Round(icon), pressed && i == pressedSlot);
+                if (Soft) DrawSoftButton(c, Round(icon), pressed && i == pressedSlot);   // the tray's chevron
                 DrawTray(c, icon, i == hover && !Soft);
                 continue;
             }
@@ -889,12 +886,10 @@ public sealed class Dock : ShellPart
     /// shadows, and each icon on a button raised out of the slab the same way, pressed in while it's
     /// clicked. The dividers are grooves.
     /// </summary>
-    // On the desktop (not on its own grey, as Neumorphism has it) the slab's shadows are kept faint.
-    void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 5 * S, 9 * S, dark: 0.55f, light: 0.25f);
 
     void DrawSoftButton(Canvas c, Box icon, bool down)
     {
-        float r = icon.W * 0.2f, offset = icon.W * 0.09f, blur = icon.W * 0.11f;
+        float r = icon.W * SoftUI.Corner, offset = icon.W * 0.09f, blur = icon.W * 0.11f;
         SoftUI.Raised(c, icon, r, offset, blur, pressed: down);
     }
 

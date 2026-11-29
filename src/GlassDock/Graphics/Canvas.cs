@@ -152,6 +152,19 @@ public sealed class Canvas : IDisposable
         factory.CreateRoundedRectangleGeometry(new RoundedRectangle(new System.Drawing.RectangleF(x, y, width, height), radius, radius));
 
     /// <summary>Draws only inside <paramref name="shape"/> until <see cref="PopClip"/>.</summary>
+    /// <summary>A box with a shape cut out of it (to draw only round the shape, e.g. a shadow under something see-through).</summary>
+    public ID2D1PathGeometry Outside(float x, float y, float width, float height, ID2D1Geometry shape)
+    {
+        using var box = factory.CreateRectangleGeometry(new RawRectF(x, y, x + width, y + height));
+        var path = factory.CreatePathGeometry();
+        using (var sink = path.Open())
+        {
+            box.CombineWithGeometry(shape, CombineMode.Exclude, sink);
+            sink.Close();
+        }
+        return path;
+    }
+
     public void PushClip(ID2D1Geometry shape) =>
         Context.PushLayer(new LayerParameters1 { ContentBounds = new RawRectF(float.MinValue, float.MinValue, float.MaxValue, float.MaxValue), GeometricMask = shape, MaskAntialiasMode = AntialiasMode.PerPrimitive, MaskTransform = Matrix3x2.Identity, Opacity = 1 }, null);
 
