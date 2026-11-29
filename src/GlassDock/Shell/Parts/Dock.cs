@@ -670,7 +670,7 @@ public sealed class Dock : ShellPart
                 // each on a button of its own: the time and the switch round ones, the figures a pill
                 var button = part == StatusPart.Stats ? b : Round(b);
                 bool down = pressed && StatusAt(pressPos) == part && pressedSlot == slots.FindIndex(s => s.Kind == Kind.Status);
-                SoftUI.Raised(c, button, button.H / 2, button.H * 0.07f, button.H * 0.14f, pressed: down);
+                SoftUI.Raised(c, button, part == StatusPart.Stats ? button.H * 0.3f : button.H / 2, button.H * 0.09f, button.H * 0.11f, pressed: down);
                 continue;
             }
             bool open = Ctx.OpenPanel == PanelOf(part);
@@ -890,11 +890,11 @@ public sealed class Dock : ShellPart
     /// clicked. The dividers are grooves.
     /// </summary>
     // On the desktop (not on its own grey, as Neumorphism has it) the slab's shadows are kept faint.
-    void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 3 * S, 10 * S, dark: 0.35f, light: 0.15f);
+    void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 5 * S, 9 * S, dark: 0.55f, light: 0.25f);
 
     void DrawSoftButton(Canvas c, Box icon, bool down)
     {
-        float r = icon.W * 0.28f, offset = icon.W * 0.075f, blur = icon.W * 0.15f;
+        float r = icon.W * 0.2f, offset = icon.W * 0.09f, blur = icon.W * 0.11f;
         SoftUI.Raised(c, icon, r, offset, blur, pressed: down);
     }
 
@@ -1652,10 +1652,10 @@ public sealed class Dock : ShellPart
         }
     }
 
-    /// <summary>The last items of every Dock menu: the Dock's settings, and back to the bottom once it was dragged up.</summary>
+    /// <summary>The last items of every Dock menu: back to the bottom once it was dragged up (GlassDock's own settings and Quit follow).</summary>
     List<(string?, Action?)> DockItems()
     {
-        List<(string?, Action?)> items = [(Strings.DockSettings, Ctx.OpenDockSettings)];
+        List<(string?, Action?)> items = [];   // the settings are GlassDock's own item, after these
         if (Set.BottomMargin > 40)
             items.Add((Strings.DockToBottom, () => { Set.BottomMargin = 12; Ctx.Store.Save(); Ctx.ApplySettings(true); }));
         return items;
