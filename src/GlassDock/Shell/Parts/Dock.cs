@@ -71,10 +71,9 @@ public sealed class Dock : ShellPart
     float Gap => Math.Max(0, Set.Gap) * S;
     float PadX => Icon * 15 / 56;
     float PadY => Icon * 11 / 56;
-    // With the line under the icons on, it sits ShelfGap below them (the animals walk on it). The classic
-    // style's shelf reaches a third of an icon in front of them, its front edge where the line would be.
-    float ShelfRoom => Classic ? Icon * 0.32f : Set.Shelf ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
-    float BottomPad => Classic ? PadY * 0.8f : Set.Shelf ? PadY * 0.6f : PadY;
+    // With the line under the icons on, it sits ShelfGap below them (the animals walk on it). The soft style has no line.
+    float ShelfRoom => !Soft && Set.Shelf ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
+    float BottomPad => !Soft && Set.Shelf ? PadY * 0.6f : PadY;
     float DockHeight => MathF.Max(Icon + PadY + ShelfRoom + BottomPad, Math.Clamp(Set.Height, 0, 600) * S);
     /// <summary>The Dock's middle across the screen: the screen's middle, moved as far as the user dragged it (kept on the screen).</summary>
     float CenterX
@@ -449,7 +448,7 @@ public sealed class Dock : ShellPart
             // The window region takes clicks and also clips drawing, so it covers what is drawn
             // (the Dock, the ice and the animals, a magnified or bouncing icon) and nothing
             // more: clicks anywhere else go to the windows behind.
-            yield return dock.Inflate(4 * S);
+            yield return dock.Inflate((Soft ? 22 : 4) * S);   // the soft slab's shadows reach further
             if (Iced)
                 foreach (var area in rink.IceCovered) yield return area;
             for (int i = 0; i < slots.Count; i++)
@@ -627,7 +626,8 @@ public sealed class Dock : ShellPart
     /// How light it is right behind a box of the Dock, for the colour of text and line glyphs there: the
     /// scene behind the Dock (the aquarium's sea), else the Dock's glass, else the desktop itself.
     /// </summary>
-    float LightBehind(Box box) => Ctx.SceneLight(box) ?? (Set.Background && !Classic ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
+    float LightBehind(Box box) => Soft ? 0.9f   // the soft style's slab is light grey
+        : Ctx.SceneLight(box) ?? (Set.Background ? GlassBrightness(box, 0.06f, 0) : Ctx.Backdrop.At(box));
 
     /// <summary>
     /// The ink of the Dock's text and line icons: one for the whole Dock, from how light it is behind the
@@ -718,11 +718,11 @@ public sealed class Dock : ShellPart
     // ---------- drawing ----------
 
     /// <summary>The Dock's styles, in the order the settings offer them.</summary>
-    public static readonly string[] Styles = ["glass", "ice", "classic", "aquarium"];
+    public static readonly string[] Styles = ["glass", "ice", "soft", "aquarium"];
 
     bool Iced => Set.Style == "ice";
-    /// <summary>The classic style: a shelf of glass in perspective, like the Dock of Mac OS X Leopard (see <see cref="DrawShelf3D"/>).</summary>
-    bool Classic => Set.Style == "classic";
+    /// <summary>The soft style: Neumorphism, a light grey slab and raised buttons (see <see cref="DrawSoftSlab"/>).</summary>
+    bool Soft => Set.Style == "soft";
     bool Aquarium => Set.Style == "aquarium";
 
     /// <summary>
@@ -769,7 +769,7 @@ public sealed class Dock : ShellPart
     public override void CollectGlass(List<GlassShape> shapes)
     {
         var d = DockBox;
-        if (Set.Background && !Aquarium && !Classic)   // the tank is the aquarium's background, the shelf the classic style's
+        if (Set.Background && !Aquarium && !Soft)   // the tank is the aquarium's background, the soft slab the soft style's
         {
             shapes.Add(GlassShape.Create(d.X, d.Y, d.W, d.H, Radius(d), GlassStyle.Clear(S)));
         }
@@ -786,7 +786,7 @@ public sealed class Dock : ShellPart
     {
         var dock = DockBox;
         float floor = LineY(dock);
-        if (Classic) DrawShelf3D(c, dock);
+        if (Soft) DrawSoftSlab(c, dock);
         else if (!Iced && !Aquarium && Set.Shelf)
         {
             // A thin shelf the icons stand on, with a soft glow.
@@ -801,7 +801,8 @@ public sealed class Dock : ShellPart
             if (dragging && slot == dragSlot) continue;   // drawn under the pointer instead
             if (slot.Kind == Kind.Status) { DrawStatus(c, icon); continue; }
             if (slot.Kind == Kind.Tray) { DrawTray(c, icon, i == hover); continue; }
-            if (!Classic) c.SoftShadow(icon.CenterX, IconsBottom(dock) + PadY * 0.4f, icon.W * 0.42f, Icon * 0.11f, 0.3f);
+            if (Soft) DrawSoftButton(c, icon, slot.Running || slot.Active);
+            else c.SoftShadow(icon.CenterX, IconsBottom(dock) + PadY * 0.4f, icon.W * 0.42f, Icon * 0.11f, 0.3f);
             if (slot.Alert)   // asking for attention: an orange glow behind it, like a flashing taskbar button
             {
                 c.Glow(icon.CenterX, icon.CenterY, icon.W * 0.95f, icon.H * 0.95f, AlertGlow);
@@ -809,27 +810,29 @@ public sealed class Dock : ShellPart
                 c.FillRoundRect(halo.X, halo.Y, halo.W, halo.H, halo.W * 0.26f, new Color4(AlertColor.R, AlertColor.G, AlertColor.B, 0.55f));
                 c.StrokeRoundRect(halo.X, halo.Y, halo.W, halo.H, halo.W * 0.26f, new Color4(1, 0.75f, 0.4f, 0.95f), 1.6f * S);
             }
-            DrawIcon(c, slot, icon);
+            DrawIcon(c, slot, Soft ? icon.Inflate(-icon.W * 0.15f) : icon);   // on its button in the soft style
             // Resting on a folder: a thin bar fills up until it opens.
             if (slot.Kind == Kind.Folder && i == hover && folderHover > 0.05f && Folders?.Group != slot.Group)
                 DesktopFolders.Progress(c, icon.X + icon.W * 0.16f, icon.Bottom - icon.W * 0.12f, icon.W * 0.68f, folderHover / HoverOpen, S);
 
             // Running dots just under the icon (above the line, when there is one).
-            float dy = Classic ? IconsBottom(dock) + ShelfRoom * 0.62f
-                : IconsBottom(dock) + (ShelfRoom > 8 * S ? MathF.Min(ShelfRoom * 0.4f, PadY * 0.5f) : PadY * 0.5f);
+            float dy = IconsBottom(dock) + (ShelfRoom > 8 * S ? MathF.Min(ShelfRoom * 0.4f, PadY * 0.5f) : PadY * 0.5f);
             if (slot.Alert)
                 c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, AlertColor);
-            else if (Classic && (slot.Active || slot.Running))
-                ShelfLight(c, icon.CenterX, dy, slot.Active);
+            else if (Soft)   // running shows as a pressed button; the app in front gets a dot too
+            {
+                if (slot.Active) c.FillCircle(icon.CenterX, dy, 2.4f * S, SoftUI.Accent);
+            }
             else if (slot.Active)
                 c.FillRoundRect(icon.CenterX - 7 * S, dy - 2 * S, 14 * S, 4 * S, 2 * S, Ink.Primary);
             else if (slot.Running)
                 c.FillCircle(icon.CenterX, dy, 2 * S, new Color4(1, 1, 1, 0.9f));
         }
 
-        foreach (var line in Classic ? [] : LineBoxes(dock))   // the classic style's dividers lie on its shelf
+        foreach (var line in LineBoxes(dock))
         {
             float h = MathF.Max(Icon * 0.8f, 22 * S);
+            if (Soft) { SoftUI.Groove(c, new Vector2(line.CenterX, line.CenterY - h / 2), new Vector2(line.CenterX, line.CenterY + h / 2), S); continue; }
             c.Line(new Vector2(line.CenterX, line.CenterY - h / 2), new Vector2(line.CenterX, line.CenterY + h / 2), new Color4(1, 1, 1, 0.6f), 2 * S);
         }
 
@@ -857,59 +860,18 @@ public sealed class Dock : ShellPart
     }
 
     /// <summary>
-    /// The classic style, after the Dock of Mac OS X Leopard: a shelf of frosted glass seen in perspective
-    /// (narrower at the back) that the icons stand on, mirrored in it and fading toward its bright front
-    /// edge, with a thin face under that edge and the dividers as dashed lines across it.
+    /// The soft style (Neumorphism): the Dock a light grey slab raised out of the desktop by two soft
+    /// shadows, and each icon on a button raised out of the slab the same way. A running app's button is
+    /// pressed in, like a switch that's on; the dividers are grooves.
     /// </summary>
-    void DrawShelf3D(Canvas c, Box dock)
+    // On the desktop (not on its own grey, as Neumorphism has it) the slab's shadows are kept faint.
+    void DrawSoftSlab(Canvas c, Box dock) => SoftUI.Raised(c, dock, Radius(dock), 5 * S, 14 * S, dark: 0.55f, light: 0.4f);
+
+    void DrawSoftButton(Canvas c, Box icon, bool pressed)
     {
-        float floor = IconsBottom(dock), front = LineY(dock), back = floor - Icon * 0.2f, inset = (front - back) * 0.9f, face = 3.5f * S;
-        Vector2 tl = new(dock.X + inset, back), tr = new(dock.Right - inset, back), br = new(dock.Right, front), bl = new(dock.X, front);
-        c.SoftShadow(dock.CenterX, front + face, dock.W * 0.55f, 7 * S, 0.28f);
-        using var shelf = c.Shape([tl, tr, br, bl]);
-        c.FillShaded(shelf, back, front, new Color4(1, 1, 1, 0.7f), new Color4(0.86f, 0.9f, 0.96f, 0.48f));
-
-        // The icons mirrored in it, fading out toward the front.
-        c.PushClip(shelf);
-        var saved = c.Context.Transform;
-        float opacity = c.Opacity;
-        c.Context.Transform = Matrix3x2.CreateScale(1, -1, new Vector2(0, floor)) * saved;
-        c.Opacity = opacity * 0.5f;
-        for (int i = 0; i < slots.Count; i++)
-        {
-            var slot = slots[i];
-            if (slot.Kind is Kind.Status or Kind.Tray || (dragging && slot == dragSlot)) continue;
-            DrawIcon(c, slot, IconBox(i).Offset(0, slot.Bounce.Value * Icon));
-        }
-        c.Context.Transform = saved;
-        c.Opacity = opacity;
-        c.FillShaded(shelf, floor, front, new Color4(0.9f, 0.93f, 0.97f, 0), new Color4(0.9f, 0.93f, 0.97f, 0.6f));
-        c.PopClip();
-
-        // The dividers: dashed lines running from the back to the front, in perspective.
-        foreach (var line in LineBoxes(dock))
-        {
-            float t = (line.CenterX - dock.X) / dock.W;
-            var from = new Vector2(tl.X + t * (tr.X - tl.X), back + 1 * S);
-            var to = new Vector2(line.CenterX, front - 1 * S);
-            for (int k = 0; k < 3; k++)
-                c.Line(Vector2.Lerp(from, to, k / 3f + 0.04f), Vector2.Lerp(from, to, k / 3f + 0.24f), new Color4(1, 1, 1, 0.85f), 2 * S);
-        }
-
-        // The back edge catching a little light, the bright front edge, and the thin face under it.
-        c.Line(tl, tr, new Color4(1, 1, 1, 0.45f), 1 * S);
-        using var faceShape = c.Shape([bl, br, br + new Vector2(0, face), bl + new Vector2(0, face)]);
-        c.FillShaded(faceShape, front, front + face, new Color4(1, 1, 1, 0.5f), new Color4(0.75f, 0.8f, 0.88f, 0.3f));
-        c.Line(bl, br, new Color4(1, 1, 1, 0.95f), 1.4f * S);
-        c.Line(bl + new Vector2(0, face), br + new Vector2(0, face), new Color4(0, 0, 0, 0.22f), 1 * S);
-    }
-
-    /// <summary>The classic style's mark of a running app: a small blue light on the shelf, brighter for the app in front.</summary>
-    void ShelfLight(Canvas c, float x, float y, bool active)
-    {
-        c.Glow(x, y, (active ? 15 : 12) * S, (active ? 6 : 5) * S, new Color4(0.3f, 0.7f, 1f, 1f));
-        c.Glow(x, y, (active ? 7 : 6) * S, (active ? 3 : 2.5f) * S, new Color4(0.75f, 0.92f, 1f, 1f));
-        c.FillEllipse(x, y, 3 * S, 1.7f * S, new Color4(0.94f, 0.99f, 1, 1));
+        float r = icon.W * 0.28f, offset = icon.W * 0.075f, blur = icon.W * 0.15f;
+        if (pressed) SoftUI.Pressed(c, icon, r, offset, blur);
+        else SoftUI.Raised(c, icon, r, offset, blur);
     }
 
     // ---------- animation & input ----------
@@ -1003,18 +965,11 @@ public sealed class Dock : ShellPart
                 slab = Set.Shelf ? (rest.X + PadX * 0.6f - IceGap, rest.Right - PadX * 0.6f + IceGap, LineY(rest)) : null;
                 radius = Radius(rest) + IceGap;
             }
-            else if (Classic)
-            {
-                // On the classic style's shelf, in front of the icons.
-                slab = (rest.X + PadX * 0.6f, rest.Right - PadX * 0.6f, IconsBottom(rest) + ShelfRoom * 0.55f);
-                ring = null;
-                radius = Radius(rest);
-            }
             else
             {
                 // No ice: the animals walk on the line under the icons, or along the top of the Dock's slab.
-                slab = Set.Shelf ? (rest.X + PadX * 0.6f, rest.Right - PadX * 0.6f, LineY(rest)) : null;
-                ring = Set.Shelf ? null : rest;
+                slab = Set.Shelf && !Soft ? (rest.X + PadX * 0.6f, rest.Right - PadX * 0.6f, LineY(rest)) : null;
+                ring = slab is null ? rest : null;
                 radius = Radius(rest);
             }
             rink.Tick(dt, Ctx.Canvas, S, ring, radius, slab, Set.Critter, Set.CritterAction, Set.CritterSize / 100f);   // drawn by the ice's own window

@@ -69,8 +69,8 @@ Rendered offscreen with built-in Windows apps and plain names (no personal data)
   - **Glass**: a clear liquid glass slab.
   - **Ice**: a thin sheet of clear blue glass under the icons with snow on it. Penguins
     and yetis can walk, slide and roll across it.
-  - **Classic**: a frosted glass shelf in perspective, like the Mac OS X Leopard Dock, with the
-    icons reflected in it and a blue light under each running app.
+  - **Soft**: Neumorphism. A light grey slab with each icon on a button raised softly out of it;
+    a running app's button is pressed in.
   - **Aquarium**: a fish tank behind the Dock, with adjustable height.
 
 ### Top right

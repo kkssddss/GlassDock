@@ -120,7 +120,7 @@ public static unsafe class ShellRenderTest
             if (panel?.StartsWith("dock-") == true)
             {
                 var look = panel.Split(':');
-                store.Config.Dock.Style = look[0].StartsWith("dock-ice") ? "ice" : look[0] == "dock-aquarium" ? "aquarium" : look[0] == "dock-classic" ? "classic" : "glass";
+                store.Config.Dock.Style = look[0].StartsWith("dock-ice") ? "ice" : look[0] == "dock-aquarium" ? "aquarium" : look[0] == "dock-soft" ? "soft" : "glass";
                 store.Config.Dock.Shelf = look[0] is "dock-ice-slab" or "dock-shelf";
                 store.Config.Dock.Background = look[0] != "dock-ice-slab";
                 store.Config.Dock.BottomMargin = Math.Max(store.Config.Dock.BottomMargin, 60);   // room under the Dock for the ice's front

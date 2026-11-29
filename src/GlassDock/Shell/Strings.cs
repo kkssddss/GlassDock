@@ -348,8 +348,8 @@ public static partial class Strings
     public static string StatusToDock => T("StatusToDock", "Put the status bar in the Dock");
     public static string StatusOut => T("StatusOut", "Take the status bar out of the Dock");
     public static string SetDockStyle => T("SetDockStyle", "Dock style");
-    public static string SetDockStyleHint => T("SetDockStyleHint", "Ice: snow and animals; Classic: a 3D glass shelf like the old Mac; Aquarium: a fish tank");
-    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Ice", "Classic", "Aquarium"];
+    public static string SetDockStyleHint => T("SetDockStyleHint", "Ice: snow and animals; Soft: Neumorphism, buttons rising softly out of the Dock; Aquarium: a fish tank");
+    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Glass", "Ice", "Soft", "Aquarium"];
     public static string NewLauncher => T("NewLauncher", "New one-click launch…");
     public static string LauncherOpenAll => T("LauncherOpenAll", "Open them all");
     public static string LauncherChooseApps => T("LauncherChooseApps", "Choose apps…");

@@ -307,14 +307,6 @@ public sealed class Canvas : IDisposable
     /// <summary>Fills a kept shape (see <see cref="Shape"/>).</summary>
     public void Fill(ID2D1Geometry geometry, Color4 color) => Context.FillGeometry(geometry, Brush(color));
 
-    /// <summary>Fills a shape shaded from <paramref name="top"/> at <paramref name="y0"/> to <paramref name="bottom"/> at <paramref name="y1"/>.</summary>
-    public void FillShaded(ID2D1Geometry geometry, float y0, float y1, Color4 top, Color4 bottom)
-    {
-        using var stops = Context.CreateGradientStopCollection([new GradientStop(0, Faded(top)), new GradientStop(1, Faded(bottom))]);
-        using var fill = Context.CreateLinearGradientBrush(new LinearGradientBrushProperties(new Vector2(0, y0), new Vector2(0, y1)), stops);
-        Context.FillGeometry(geometry, fill);
-    }
-
     /// <summary>A rounded rectangle shaded from <paramref name="top"/> to <paramref name="bottom"/> (light from above).</summary>
     public void FillRoundRectShaded(float x, float y, float width, float height, float radius, Color4 top, Color4 bottom)
     {
