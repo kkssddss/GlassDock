@@ -122,6 +122,7 @@ public static unsafe class ShellRenderTest
             foreach (var (tag, set) in new (string, Action)[]
             {
                 (":digital", () => store.Config.Appearance.ClockFace = "digital"),
+                (":free", () => store.Config.Appearance.StatusPlace = "free"),
                 (":clear", () => store.Config.Dock.SoftClear = 0.55f),
                 (":soft", () => store.Config.Dock.Style = "soft"),
             })

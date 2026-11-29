@@ -132,6 +132,8 @@ public sealed class TopBar : ShellPart
 
     public override void Draw(Canvas c)
     {
+        // White on its dark glass; on a soft surface, the text colour that surface wants.
+        c.DarkInk = Ctx.Soft && SoftSurfaces && Ink.IsLight(SoftUI.Brightness);
         foreach (var item in new[] { Item.Stats, Item.Clock, Item.ControlCenter })
         {
             if (item != hover && !IsOpen(item)) continue;
@@ -164,6 +166,7 @@ public sealed class TopBar : ShellPart
 
         var cc = ItemBox(Item.ControlCenter);
         Glyphs.ControlCenter(c, cc.CenterX, cc.CenterY, 18 * S, S);
+        c.DarkInk = false;
     }
 
     public override void OnPointerMove(Vector2 p)
