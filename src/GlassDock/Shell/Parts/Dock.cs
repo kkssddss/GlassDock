@@ -69,8 +69,11 @@ public sealed class Dock : ShellPart
     DockSettings Set => Ctx.Config.Dock;
     float Icon => Math.Clamp(Set.IconSize, 24, 160) * S;
     float Gap => Math.Max(0, Set.Gap) * S;
-    float PadX => Icon * 15 / 56;
-    float PadY => Icon * 11 / 56;
+    // Round the icons; the soft style's slab is roomier, its buttons sitting in it with space round them.
+    float PadX => Icon * (Soft ? 20 : 15) / 56;
+    float PadY => Icon * (Soft ? 14 : 11) / 56;
+    /// <summary>How wide a button is for its height: in the soft style long, like the keys of a soft UI; else square.</summary>
+    float Stretch => Soft ? 1.4f : 1;
     // The line style's line (the ice style's snow) sits ShelfGap below the icons; the animals walk on it.
     float ShelfRoom => Line ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
     float BottomPad => Line ? PadY * 0.6f : PadY;
@@ -362,7 +365,7 @@ public sealed class Dock : ShellPart
     // ---------- layout ----------
 
     /// <summary>A slot's width at rest: an icon (the tray's chevron is narrower), or the time's own width.</summary>
-    float BaseW(int i) => slots[i].Kind switch { Kind.Status => StatusW, Kind.Tray => TrayW, _ => Icon };
+    float BaseW(int i) => slots[i].Kind switch { Kind.Status => StatusW, Kind.Tray => TrayW, _ => Icon * Stretch };
     const float TrayNarrow = 0.6f;
     /// <summary>The tray's chevron: narrower than an icon; in the soft style a button as tall as the time's.</summary>
     float TrayW => Soft ? PillH : Icon * TrayNarrow;
@@ -390,7 +393,7 @@ public sealed class Dock : ShellPart
     {
         Kind.Status => StatusW,
         Kind.Tray => TrayW * slots[i].Scale.Value,
-        _ => Icon * slots[i].Scale.Value,
+        _ => Icon * Stretch * slots[i].Scale.Value,
     };
 
     float CurrentWidth
@@ -458,7 +461,7 @@ public sealed class Dock : ShellPart
             for (int i = 0; i < slots.Count; i++)
             {
                 var icon = IconBox(i);
-                float reach = Soft ? icon.W * 0.25f : 0;   // a soft button's shadows, which the region mustn't cut off
+                float reach = Soft ? icon.H * 0.25f : 0;   // a soft button's shadows, which the region mustn't cut off
                 if (slots[i].Scale.Value > 1.02f) yield return icon.Inflate(reach);
                 if (MathF.Abs(slots[i].Bounce.Value) > 0.003f) yield return icon.Offset(0, slots[i].Bounce.Value * Icon).Inflate(reach);
             }
@@ -579,22 +582,25 @@ public sealed class Dock : ShellPart
 
     // ---------- the time, in the Dock ----------
 
-    float TimeFont => Math.Clamp(Icon * 0.56f, 15 * S, 26 * S);
     float StatsFont => Math.Clamp(Icon * 0.36f, 14 * S, 22 * S);
+    /// <summary>The time: as large as the figures beside it (a touch larger outside the soft style), so neither jumps out.</summary>
+    float TimeFont => Soft ? StatsFont : StatsFont * 1.12f;
     bool Stats => Ctx.Config.Appearance.ShowStats;
     string StatsText => $"CPU {Ctx.Stats.CpuPercent:0}%  GPU {Ctx.Stats.GpuPercent:0}%";
     // Widths from the widest text it can show, so the Dock doesn't twitch as the numbers change.
-    float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + 14 * S : 0;
-    float TimeW => Ringed ? RingSize : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + 16 * S;
+    // In the soft style each is a long button, with room either side of its text.
+    float StatsW => Stats ? Ctx.Canvas.Measure("CPU 100%  GPU 100%", StatsFont, FontWeight.SemiBold) + (Soft ? 36 : 14) * S : 0;
+    float TimeW => Ringed ? RingSize : Ctx.Canvas.Measure(Strings.TimeOnly(new DateTime(2000, 1, 1, 22, 58, 0)), TimeFont, FontWeight.SemiBold) + (Soft ? 36 : 16) * S;
     /// <summary>
     /// Between the figures, the time and the switch. In the soft style each is a button, so they're as far
     /// apart as the Dock's own buttons, the row evenly spaced (and never so close their shadows run together).
     /// </summary>
     float StatusGap => Soft ? MathF.Max(Gap, 8 * S) : 6 * S;
-    /// <summary>How tall the figures and the time are (in the soft style the chevron and the switch too, so the buttons line up).</summary>
-    float PillH => MathF.Min(Icon, 34 * S);
+    /// <summary>How tall the figures and the time are; in the soft style as tall as every other button (the chevron and the switch too), so they line up.</summary>
+    float PillH => Soft ? Icon : MathF.Min(Icon, 34 * S);
     float StatsSpan => Stats ? StatsW + StatusGap : 0;
-    bool Ringed => Ctx.Config.Appearance.ClockFace != "digital";
+    /// <summary>The time in a ring (if picked; the soft style's time is always a plain button).</summary>
+    bool Ringed => !Soft && Ctx.Config.Appearance.ClockFace == "ring";
     /// <summary>The ring round the time: as tall as the Dock allows round the icons' row.</summary>
     float RingSize => MathF.Min(Icon * 1.3f, Icon + 2 * PadY - 3 * S);
     /// <summary>The numbers in the ring: as large as fit inside it (the widest time, "22:58", sets it).</summary>
@@ -846,7 +852,7 @@ public sealed class Dock : ShellPart
                 c.FillRoundRect(halo.X, halo.Y, halo.W, halo.H, halo.W * 0.26f, new Color4(AlertColor.R, AlertColor.G, AlertColor.B, 0.55f));
                 c.StrokeRoundRect(halo.X, halo.Y, halo.W, halo.H, halo.W * 0.26f, new Color4(1, 0.75f, 0.4f, 0.95f), 1.6f * S);
             }
-            DrawIcon(c, slot, Soft ? icon.Inflate(-icon.W * 0.15f) : icon);   // on its button in the soft style
+            DrawIcon(c, slot, Soft ? Round(icon).Inflate(-icon.H * 0.17f) : icon);   // in the middle of its long button in the soft style
             // Resting on a folder: a thin bar fills up until it opens.
             if (slot.Kind == Kind.Folder && i == hover && folderHover > 0.05f && Folders?.Group != slot.Group)
                 DesktopFolders.Progress(c, icon.X + icon.W * 0.16f, icon.Bottom - icon.W * 0.12f, icon.W * 0.68f, folderHover / HoverOpen, S);
@@ -904,7 +910,7 @@ public sealed class Dock : ShellPart
 
     void DrawSoftButton(Canvas c, Box icon, bool down)
     {
-        float r = icon.W * SoftUI.Corner, offset = icon.W * 0.09f, blur = icon.W * 0.11f;
+        float r = icon.H * SoftUI.Corner, offset = icon.H * 0.09f, blur = icon.H * 0.11f;
         SoftUI.Raised(c, icon, r, offset, blur, pressed: down);
     }
 
@@ -936,7 +942,7 @@ public sealed class Dock : ShellPart
         // Where the tray's programs place their menus and flyouts when they ask where their icon is.
         var tray = TrayBox;
         TrayHost.SetHome((int)(Ctx.Origin.X + tray.X), (int)(Ctx.Origin.Y + tray.Y), (int)(Ctx.Origin.X + tray.Right), (int)(Ctx.Origin.Y + tray.Bottom));
-        float reach = Math.Max(0.5f, Set.MagnifyRange) * Icon;
+        float reach = Math.Max(0.5f, Set.MagnifyRange) * Icon * Stretch;
         for (int i = 0; i < slots.Count; i++)
         {
             var s = slots[i];

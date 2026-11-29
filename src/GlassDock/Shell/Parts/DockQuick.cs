@@ -85,7 +85,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
         var st = StyleTile;
         c.Text(Strings.SetDockStyle, st.X + pad, st.Y + pad - 4 * S, st.W - 2 * pad, 20 * S, 12 * S, Ink.Secondary, FontWeight.SemiBold);
         Widgets.Segmented(c, StyleBox, Strings.DockStyleNames, Math.Max(0, Array.IndexOf(Dock.Styles, D.Style)), S);
-        if (Soft) Widgets.Segmented(c, ToneBox, Strings.SoftTones, D.SoftTone == "dark" ? 1 : 0, S);
+        if (Soft) Widgets.Segmented(c, ToneBox, Strings.SoftTones, SoftUI.ToneIndex(D.SoftTone), S);
 
         var sliders = Sliders;
         for (int i = 0; i < sliders.Length; i++)
@@ -108,7 +108,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
     (Hit, int) HitTest(Vector2 p)
     {
         if (StyleBox.Contains(p)) return (Hit.Style, Math.Clamp((int)((p.X - StyleBox.X) / (StyleBox.W / Dock.Styles.Length)), 0, Dock.Styles.Length - 1));
-        if (Soft && ToneBox.Contains(p)) return (Hit.Tone, p.X < ToneBox.CenterX ? 0 : 1);
+        if (Soft && ToneBox.Contains(p)) return (Hit.Tone, Math.Clamp((int)((p.X - ToneBox.X) / (ToneBox.W / SoftUI.Tones.Length)), 0, SoftUI.Tones.Length - 1));
         for (int i = 0; i < SliderCount; i++)
             if (Track(i).Inflate(6 * S).Contains(p)) return (Hit.Slider, i);
         if (MoreTile.Contains(p)) return (Hit.More, 0);
@@ -169,7 +169,7 @@ public sealed class DockQuick(ShellContext ctx, Dock dock) : PanelPart(ctx)
                 Ctx.Store.Save();
                 break;
             case Hit.Tone:
-                D.SoftTone = i == 1 ? "dark" : "light";
+                D.SoftTone = SoftUI.Tones[i];
                 Ctx.ApplySettings(true);
                 Ctx.Store.Save();
                 break;

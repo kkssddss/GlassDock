@@ -13,45 +13,67 @@ namespace GlassDock.Shell;
 /// What lies on the desktop itself (the Dock's slab, the panels, the labels) has no shadows: on a wallpaper
 /// rather than its own grey they only looked like dirt round it.
 ///
-/// The look is the user's (see <see cref="Use"/>): a light or dark tone, how white it is, how much of the
-/// desktop shows through (frosted, like the glass), how strongly the buttons rise, and how round things are.
+/// The look is the user's (see <see cref="Use"/>): a blue-white, light grey or dark tone, how white it is,
+/// how much of the desktop shows through (frosted, like the glass), how strongly the buttons rise, and how
+/// round things are.
 /// </summary>
 public static class SoftUI
 {
-    /// <summary>Text on the light tone: a charcoal, a little softer than black.</summary>
-    static readonly Color4 Charcoal = new(0.12f, 0.12f, 0.13f, 1);
+    /// <summary>Text on the light tone: a charcoal, a little softer than black; on the blue-white one, a dark slate.</summary>
+    static readonly Color4 Charcoal = new(0.12f, 0.12f, 0.13f, 1), Slate = new(0.2f, 0.24f, 0.34f, 1);
+
+    /// <summary>The tones, in the order the settings offer them: a pale blue-white, a light grey, a dark one.</summary>
+    public static readonly string[] Tones = ["blue", "light", "dark"];
+    public static int ToneIndex(string tone) => Math.Max(0, Array.IndexOf(Tones, tone));
 
     /// <summary>The surface, the shadow away from the light and the highlight toward it, in the tone chosen.</summary>
     public static Color4 Surface { get; private set; } = new(0.79f, 0.79f, 0.8f, 1);
     static Color4 Shade = new(0.5f, 0.5f, 0.53f, 1), Glow = new(0.93f, 0.93f, 0.94f, 1);
     static float depth = 1;
+    /// <summary>The tone chosen (see <see cref="Tones"/>).</summary>
+    public static string Tone { get; private set; } = "blue";
     /// <summary>The dark tone: light text on it.</summary>
-    public static bool DarkTone { get; private set; }
+    public static bool DarkTone => Tone == "dark";
+    static bool BlueTone => Tone == "blue";
     /// <summary>How much of the desktop shows through the surfaces (0 solid, at most 0.8).</summary>
     public static float Clear { get; private set; }
     /// <summary>How round corners are, as a share of a button's size: from almost square (0.05) to round (0.5).</summary>
     public static float Corner { get; private set; } = 0.2f;
     /// <summary>A slider's filled part: dark on the light tone, light on the dark one.</summary>
-    public static Color4 Filled => DarkTone ? new Color4(0.82f, 0.82f, 0.84f, 0.9f) : new Color4(0.22f, 0.22f, 0.24f, 0.85f);
-    /// <summary>For what's on: a calm blue; a quieter mark: grey.</summary>
-    public static readonly Color4 Accent = new(0.29f, 0.56f, 0.89f, 1), Mark = new(0.38f, 0.38f, 0.41f, 1);
+    public static Color4 Filled => DarkTone ? new Color4(0.82f, 0.82f, 0.84f, 0.9f)
+        : BlueTone ? new Color4(0.36f, 0.56f, 0.88f, 0.9f) : new Color4(0.22f, 0.22f, 0.24f, 0.85f);
+    /// <summary>For what's on: a calm blue.</summary>
+    public static readonly Color4 Accent = new(0.29f, 0.56f, 0.89f, 1);
+    /// <summary>A quieter mark (a running app's dot): grey, or on the blue-white tone a soft blue.</summary>
+    public static Color4 Mark => BlueTone ? new Color4(0.45f, 0.62f, 0.92f, 1) : new Color4(0.38f, 0.38f, 0.41f, 1);
 
     const int Steps = 8;
 
     /// <summary>Takes the look from the settings; in the soft style's light tone, dark text is charcoal.</summary>
     public static void Use(Core.DockSettings d)
     {
-        DarkTone = d.SoftTone == "dark";
+        Tone = Tones.Contains(d.SoftTone) ? d.SoftTone : "blue";
         depth = Math.Clamp(d.SoftDepth, 0, 1.5f);
         Clear = Math.Clamp(d.SoftClear, 0, 0.8f);
         Corner = 0.05f + 0.45f * Math.Clamp(d.SoftRound, 0, 1);
         // how white: the light tone from a mid grey to nearly white, the dark one from nearly black to a slate
         float white = Math.Clamp(d.SoftLight, 0, 1);
-        float v = DarkTone ? 0.1f + 0.22f * white : 0.62f + 0.34f * white;
-        Surface = new Color4(v, v, v + 0.012f, 1);
-        Shade = DarkTone ? new Color4(v * 0.55f, v * 0.55f, v * 0.6f, 1) : new Color4(v - 0.29f, v - 0.29f, v - 0.27f, 1);
-        Glow = DarkTone ? new Color4(v + 0.09f, v + 0.09f, v + 0.1f, 1) : new Color4(MathF.Min(1, v + 0.14f), MathF.Min(1, v + 0.14f), MathF.Min(1, v + 0.15f), 1);
-        Canvas.DarkText = d.Style == "soft" ? Charcoal : Canvas.PlainDarkText;
+        if (BlueTone)
+        {
+            // a pale white with a little blue in it, lit by pure white and shaded a blue-grey (#A6ABBD in the middle)
+            float b = 0.885f + 0.09f * white;
+            Surface = new Color4(b - 0.035f, b - 0.02f, b + 0.015f, 1);
+            Shade = new Color4(b - 0.25f, b - 0.23f, b - 0.16f, 1);
+            Glow = new Color4(1, 1, 1, 1);
+        }
+        else
+        {
+            float v = DarkTone ? 0.1f + 0.22f * white : 0.62f + 0.34f * white;
+            Surface = new Color4(v, v, v + 0.012f, 1);
+            Shade = DarkTone ? new Color4(v * 0.55f, v * 0.55f, v * 0.6f, 1) : new Color4(v - 0.29f, v - 0.29f, v - 0.27f, 1);
+            Glow = DarkTone ? new Color4(v + 0.09f, v + 0.09f, v + 0.1f, 1) : new Color4(MathF.Min(1, v + 0.14f), MathF.Min(1, v + 0.14f), MathF.Min(1, v + 0.15f), 1);
+        }
+        Canvas.DarkText = d.Style != "soft" ? Canvas.PlainDarkText : BlueTone ? Slate : Charcoal;
     }
 
     /// <summary>How light a soft surface is, for picking its text colour.</summary>

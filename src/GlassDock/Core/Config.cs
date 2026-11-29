@@ -8,7 +8,7 @@ namespace GlassDock.Core;
 /// <summary>Everything the user can set, stored as %APPDATA%\GlassDock\config.json and edited in the Settings window.</summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 9;
+    public const int CurrentVersion = 10;
     public int Version { get; set; }
 
     /// <summary>Hide the Windows taskbar while GlassDock runs (it comes back on exit, even after a crash).</summary>
@@ -84,8 +84,8 @@ public sealed class AppearanceSettings
     /// <summary>The status block (CPU / GPU, time, Control Center): "dock" (in the Dock, beside the tray) or "free" (on its own, dragged anywhere).</summary>
     public string StatusPlace { get; set; } = "dock";
 
-    /// <summary>The time in the Dock: "ring" (the numbers in a ring, like a watch) or "digital" (numbers only).</summary>
-    public string ClockFace { get; set; } = "ring";
+    /// <summary>The time in the Dock: "digital" (numbers only) or "ring" (the numbers in a ring, like a watch).</summary>
+    public string ClockFace { get; set; } = "digital";
     /// <summary>Where the status block was dragged to, from its home at the top right (pixels at 100%).</summary>
     public float StatusX { get; set; }
     public float StatusY { get; set; }
@@ -109,8 +109,8 @@ public sealed class DockSettings
     public float Height { get; set; }
     /// <summary>In a Dock taller than its icons need: how far up they sit (with the line under them), pixels at 100%.</summary>
     public float IconRise { get; set; }
-    /// <summary>The soft style's tone: "light" (a light grey) or "dark" (easier on the eyes over a dark wallpaper).</summary>
-    public string SoftTone { get; set; } = "light";
+    /// <summary>The soft style's tone: "blue" (a pale blue-white), "light" (a light grey) or "dark" (easier on the eyes over a dark wallpaper).</summary>
+    public string SoftTone { get; set; } = "blue";
     /// <summary>The soft style's depth: how strongly things rise out of the surface (1 = as designed, 0 = flat).</summary>
     public float SoftDepth { get; set; } = 1;
     /// <summary>The soft style: how white its surface is (0 a mid grey, 1 nearly white; in the dark tone, nearly black to slate).</summary>
@@ -339,6 +339,13 @@ public sealed class ConfigStore
             // Version 9: each style's look is fixed; glass with no slab but the line is the line style now.
             if (Config.Dock.Style == "glass" && !Config.Dock.Background && Config.Dock.Shelf) Config.Dock.Style = "line";
             if (Config.Dock.Style == "classic") Config.Dock.Style = "soft";
+        }
+        if (Config.Version < 10)
+        {
+            // Version 10: the soft style is blue-white unless dark was picked, and the time is plain numbers
+            // (the ring can still be picked in Settings, Time & weather).
+            if (Config.Dock.SoftTone != "dark") Config.Dock.SoftTone = "blue";
+            Config.Appearance.ClockFace = "digital";
         }
         // Old step-by-step chains (launch, wait for a window, click a button…) became one-click
         // launchers: the programs they launched, opened together.

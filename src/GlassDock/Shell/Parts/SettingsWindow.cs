@@ -111,7 +111,10 @@ public sealed class SettingsWindow : ShellPart
         Section.Time =>
         [
             new ChoiceRow(Strings.SetStatusPlace, Strings.SetStatusPlaceHint, Strings.StatusPlaces, () => C.Appearance.StatusPlace == "dock" ? 0 : 1, i => { C.Appearance.StatusPlace = i == 0 ? "dock" : "free"; Ctx.SetPanel(null); }),
-            new ChoiceRow(Strings.SetClockFace, Strings.SetClockFaceHint, Strings.ClockFaces, () => C.Appearance.ClockFace == "digital" ? 1 : 0, i => C.Appearance.ClockFace = i == 1 ? "digital" : "ring"),
+            // the ring is the Dock's own (and the soft style's time is always a plain button)
+            .. (C.Appearance.StatusPlace == "dock" && C.Dock.Style != "soft"
+                ? new Row[] { new ChoiceRow(Strings.SetClockFace, Strings.SetClockFaceHint, Strings.ClockFaces, () => C.Appearance.ClockFace == "ring" ? 1 : 0, i => C.Appearance.ClockFace = i == 1 ? "ring" : "digital") }
+                : []),
             new ToggleRow(Strings.Set24h, Strings.Set24hHint, () => C.Appearance.Clock24h, v => C.Appearance.Clock24h = v),
             new ToggleRow(Strings.SetStats, Strings.SetStatsHint, () => C.Appearance.ShowStats, v => C.Appearance.ShowStats = v),
             new SliderRow(Strings.SetBarTint, Strings.SetBarTintHint, 0, 1, () => C.Appearance.BarTint, v => C.Appearance.BarTint = v, v => $"{v * 100:0}%"),
@@ -164,7 +167,7 @@ public sealed class SettingsWindow : ShellPart
                 rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
                 break;
             case "soft":
-                rows.Add(new ChoiceRow(Strings.SetSoftTone, Strings.SetSoftToneHint, Strings.SoftTones, () => d.SoftTone == "dark" ? 1 : 0, i => d.SoftTone = i == 1 ? "dark" : "light"));
+                rows.Add(new ChoiceRow(Strings.SetSoftTone, Strings.SetSoftToneHint, Strings.SoftTones, () => SoftUI.ToneIndex(d.SoftTone), i => d.SoftTone = SoftUI.Tones[i]));
                 rows.Add(new SliderRow(Strings.SetSoftLight, Strings.SetSoftLightHint, 0, 1, () => d.SoftLight, v => d.SoftLight = v, v => $"{v * 100:0}%"));
                 rows.Add(new SliderRow(Strings.SetSoftClear, Strings.SetSoftClearHint, 0, 0.8f, () => d.SoftClear, v => d.SoftClear = v, v => $"{v * 100:0}%"));
                 rows.Add(new SliderRow(Strings.SetSoftDepth, Strings.SetSoftDepthHint, 0, 1.5f, () => d.SoftDepth, v => d.SoftDepth = v, v => $"{v * 100:0}%"));

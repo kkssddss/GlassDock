@@ -265,8 +265,9 @@ public static partial class Strings
     public static string SetDockTallHint => T("SetDockTallHint", "At least tall enough for its icons");
     public static string SetIconRise => T("SetIconRise", "Icons' height in the Dock");
     public static string SetSoftTone => T("SetSoftTone", "Tone");
-    public static string SetSoftToneHint => T("SetSoftToneHint", "Light grey, or dark: easier on the eyes over a dark wallpaper");
-    public static string[] SoftTones => [T("SoftToneLight", "Light"), T("SoftToneDark", "Dark")];
+    public static string SetSoftToneHint => T("SetSoftToneHint", "Blue-white, light grey, or dark: easier on the eyes over a dark wallpaper");
+    /// <summary>In the order of <see cref="SoftUI.Tones"/>.</summary>
+    public static string[] SoftTones => [T("SoftToneBlue", "Blue-white"), T("SoftToneLight", "Grey"), T("SoftToneDark", "Dark")];
     public static string SetSoftLight => T("SetSoftLight", "Whiteness");
     public static string SetSoftLightHint => T("SetSoftLightHint", "How white the surface is");
     public static string SetSoftClear => T("SetSoftClear", "See-through");
@@ -347,8 +348,8 @@ public static partial class Strings
     public static string SetStatusPlaceHint => T("SetStatusPlaceHint", "Time, CPU and Control Center: Dock or anywhere");
     public static string[] StatusPlaces => [T("StatusPlaces.1", "Dock"), T("StatusPlaces.2", "Anywhere")];
     public static string SetClockFace => T("SetClockFace", "Time in the Dock");
-    public static string SetClockFaceHint => T("SetClockFaceHint", "A ring round the numbers, like a watch");
-    public static string[] ClockFaces => [T("ClockFaces.1", "Ring"), T("ClockFaces.2", "Numbers only")];
+    public static string SetClockFaceHint => T("SetClockFaceHint", "Just the numbers, or a ring round them like a watch");
+    public static string[] ClockFaces => [T("ClockFaces.2", "Numbers only"), T("ClockFaces.1", "Ring")];
     public static string StatusToDock => T("StatusToDock", "Put the status bar in the Dock");
     public static string StatusOut => T("StatusOut", "Take the status bar out of the Dock");
     public static string StatsHide => T("StatsHide", "Hide CPU / GPU");
