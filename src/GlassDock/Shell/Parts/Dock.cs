@@ -139,7 +139,7 @@ public sealed class Dock : ShellPart
     // the tray's chevron turns over while the tray is open
     Spring trayTurn = new(0, 0.32f, 0.78f, 0.002f);
     List<TrayApp> trayApps = [];
-    /// <summary>What the tray holds: the tray programs (not hidden, not already in the Dock), then the dropped items.</summary>
+    /// <summary>What the tray holds: the tray programs (as on the taskbar, also those open in the Dock; not hidden ones), then the dropped items.</summary>
     public List<TrayEntry> TrayEntries { get; private set; } = [];
     Task<List<TrayApp>>? trayTask;
     float trayClock;
@@ -201,10 +201,12 @@ public sealed class Dock : ShellPart
             next = [.. next.Take(system), .. rest];
         }
         firstRight = next.Count;
-        // The tray holds the tray programs (skipping hidden ones and what already shows in the Dock), then the dropped items.
+        // The tray holds the tray programs, then the dropped items. Like the taskbar's, it shows a program open in the
+        // Dock too (its icon there is for its windows, the one here for its own tray menu); it skips the hidden ones
+        // and those dragged out of it into the Dock.
         var trayHidden = new HashSet<string>(Set.TrayHidden, StringComparer.OrdinalIgnoreCase);
         var entries = trayApps
-            .Where(t => !trayHidden.Contains(t.Path) && !next.Any(s => s.App?.Path.Equals(t.Path, StringComparison.OrdinalIgnoreCase) == true)
+            .Where(t => !trayHidden.Contains(t.Path)
                 && !Ctx.Config.DockExtras.Any(x => string.Equals(x.Path, t.Path, StringComparison.OrdinalIgnoreCase)))   // kept in the Dock: it moved there
             .Select(t => new TrayEntry(t.Name, t.Path, t))
             .Concat(Set.RightItems.Select(path => new TrayEntry(ItemName(path), path, null)))
