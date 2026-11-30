@@ -29,6 +29,11 @@ public abstract class ShellPart
     public virtual nint Companion => 0;
     /// <summary>Areas that take mouse input; the rest of the window lets clicks through.</summary>
     public virtual IEnumerable<Box> HitAreas => [Bounds];
+    /// <summary>
+    /// The window's region follows <see cref="HitAreas"/> at once, every frame, not at most 20 times a second:
+    /// for a part whose window stays put while what's drawn in it moves (the region clips the drawing too).
+    /// </summary>
+    public virtual bool QuickRegion => false;
 
     /// <summary>Set when the part needs a new frame.</summary>
     public bool Dirty { get; set; } = true;

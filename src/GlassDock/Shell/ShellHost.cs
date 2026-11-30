@@ -81,7 +81,7 @@ public sealed unsafe class ShellHost : IDisposable
         width = monitorRect.Width;
         height = monitorRect.Height;
         dpiScale = Win32.GetDpiForSystem() / 96f;
-        float s = dpiScale * Math.Clamp(store.Config.Appearance.Scale, 0.5f, 3f);
+        float s = ScaleFor(store.Config);
         GlassStyle.Clarity = store.Config.Appearance.Clarity;
         GlassStyle.Reflection = store.Config.Appearance.Reflection;
         Strings.Use24h = store.Config.Appearance.Clock24h;
@@ -219,7 +219,7 @@ public sealed unsafe class ShellHost : IDisposable
         GlassStyle.Reflection = Math.Clamp(c.Appearance.Reflection, 0, 3);
         Strings.Use24h = c.Appearance.Clock24h;
         SoftUI.Use(c.Dock);
-        ctx.S = dpiScale * Math.Clamp(c.Appearance.Scale, 0.5f, 3f);
+        ctx.S = ScaleFor(c);
         dock.Refresh();
         if (full)
         {
@@ -243,6 +243,12 @@ public sealed unsafe class ShellHost : IDisposable
         if (c.Desktop.Enabled && c.Desktop.HideIcons) DesktopLayer.HideIcons();
         else DesktopLayer.RestoreIcons();
     }
+
+    /// <summary>
+    /// The size of everything: Windows' scaling times the user's own, but never so large that the tallest
+    /// panels and the Settings window wouldn't fit on the screen (a small laptop screen at 150%, say).
+    /// </summary>
+    float ScaleFor(AppConfig c) => MathF.Min(dpiScale * Math.Clamp(c.Appearance.Scale, 0.5f, 3f), MathF.Min(height / 780f, width / 800f));
 
     // ---------- main loop ----------
 

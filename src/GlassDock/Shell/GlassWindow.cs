@@ -134,7 +134,7 @@ public sealed unsafe class GlassWindow : IDisposable
         var areas = Part.HitAreas.Select(a => new Box(Down(a.X), Down(a.Y), Up(a.Right) - Down(a.X), Up(a.Bottom) - Down(a.Y))).ToList();
         if (areas.SequenceEqual(lastAreas)) return;
         long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        if (lastAreas.Count > 0 && (now - lastRegionTicks) * 1000 / System.Diagnostics.Stopwatch.Frequency < 50) return;
+        if (lastAreas.Count > 0 && !Part.QuickRegion && (now - lastRegionTicks) * 1000 / System.Diagnostics.Stopwatch.Frequency < 50) return;
         lastRegionTicks = now;
         lastAreas = areas;
         nint region = Win32.CreateRectRgn(0, 0, 0, 0);

@@ -78,6 +78,9 @@ public static unsafe class ShellRenderTest
             var info = new Win32.MONITORINFOEX { Size = System.Runtime.InteropServices.Marshal.SizeOf<Win32.MONITORINFOEX>() };
             Win32.GetMonitorInfoW(monitor, ref info);
             int w = info.Monitor.Width, h = info.Monitor.Height;
+            // ":laptop" anywhere: as on a small laptop screen, 1366 by 768 at 125%
+            if (panel?.Contains(":laptop") == true) { panel = panel.Replace(":laptop", ""); w = 1366; h = 768; s = 1.25f; }
+            s = MathF.Min(s, MathF.Min(h / 780f, w / 800f));   // as the shell does (see ShellHost.ScaleFor)
             log.AppendLine($"monitor {w}x{h}, scale {s}, language {Strings.Locale}");
 
             string wallpaper = Environment.ExpandEnvironmentVariables(@"%APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper");

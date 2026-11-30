@@ -67,7 +67,21 @@ public sealed class Dock : ShellPart
     float moveStartMargin, moveStartOffset;
 
     DockSettings Set => Ctx.Config.Dock;
-    float Icon => Math.Clamp(Set.IconSize, 24, 160) * S;
+    float Icon => Math.Clamp(Set.IconSize, 24, 160) * S * fit;
+    /// <summary>
+    /// How far the icons are shrunk so the Dock fits across the screen (1: not at all): on a narrow screen, a
+    /// laptop's, with many apps open, they get smaller rather than run off its edges.
+    /// </summary>
+    float fit = 1;
+
+    /// <summary>Works out <see cref="fit"/>: the resting Dock no wider than the screen, less a margin either side.</summary>
+    bool FitToScreen()
+    {
+        float was = fit, room = Ctx.Width - 16 * S;
+        fit = 1;
+        for (int k = 0; k < 4 && BaseWidth > room; k++) fit = MathF.Max(0.4f, fit * room / BaseWidth);
+        return MathF.Abs(fit - was) > 0.0001f;
+    }
     float Gap => Math.Max(0, Set.Gap) * S;
     // Round the icons; the soft style's slab is roomier, its buttons sitting in it with space round them.
     float PadX => Icon * (Soft ? 20 : 15) / 56;
@@ -981,6 +995,7 @@ public sealed class Dock : ShellPart
 
     public override bool Tick(float dt)
     {
+        if (FitToScreen()) Dirty = true;
         inkClock -= dt;
         if (inkClock <= 0) { bool was = darkInk; _ = DarkInk; if (darkInk != was) Dirty = true; }
         // While an icon asks for attention, once a second: is its program in front by now? (So it goes

@@ -12,7 +12,8 @@ namespace GlassDock.Shell.Parts;
 /// Hover a running app in the Dock and its windows pop up above the icon as live
 /// thumbnails, one card each with the window's title: click a card to go to that
 /// window, × to close it, scroll for more when there are many. It goes away shortly
-/// after the pointer leaves both the icon and the cards.
+/// after the pointer leaves both the icon and the cards. Going from app to app, its window
+/// stays where it is and the live pictures change in place, so nothing flashes.
 /// </summary>
 public sealed class WindowPreview : ShellPart
 {
@@ -66,7 +67,7 @@ public sealed class WindowPreview : ShellPart
             app = forApp;
             return;
         }
-        RemoveThumbnails();
+        var old = cards.ToList();
         cards.Clear();
         page = 0;
         hover = -1;
@@ -79,8 +80,9 @@ public sealed class WindowPreview : ShellPart
             if (!Win32.IsIconic(w) && Win32.GetWindowRect(w, out var r) && r.Height > 0) card.Aspect = Math.Clamp(r.Width / (float)r.Height, 0.6f, 2.4f);
             cards.Add(card);
         }
-        if (cards.Count == 0) { Hide(); return; }
+        if (cards.Count == 0) { Unregister(old); Hide(); return; }
         if (UseThumbnails) AddThumbnails();
+        Unregister(old);   // the new pictures are in place first: no moment without any
         reveal.Target = 1;
         Dirty = true;
     }
@@ -121,8 +123,24 @@ public sealed class WindowPreview : ShellPart
     Box ThumbBox(int i) { var b = CardBox(i); return new Box(b.X + Pad, b.Y + TitleH, b.W - 2 * Pad, ThumbH); }
     Box CloseBox(int i) { var b = CardBox(i); return new Box(b.Right - 26 * S, b.Y + 5 * S, 20 * S, 20 * S); }
 
-    public override Box Bounds => Panel.Inflate(30 * S);
+    /// <summary>
+    /// The window: a strip as wide as the screen, from the Dock's icons up past the tallest the cards can be over
+    /// the most magnified icon. It stays put as the pointer goes from app to app (a window that moved or changed
+    /// size as the cards did would flash); its region, the cards' panel, follows at once.
+    /// </summary>
+    public override Box Bounds
+    {
+        get
+        {
+            var d = Ctx.Config.Dock;
+            float iconMax = Math.Clamp(d.IconSize, 24, 160) * S * Math.Clamp(d.Magnify, 1, 3) * 1.4f;
+            float top = anchor.Bottom - iconMax - 14 * S - (CardH + 2 * Gap + 22 * S) - 30 * S;
+            float y = MathF.Min(top, Panel.Y - 30 * S);
+            return new Box(0, y, Ctx.Width, anchor.Bottom + 30 * S - y);
+        }
+    }
     public override IEnumerable<Box> HitAreas => [Panel];
+    public override bool QuickRegion => true;
 
     float Rise => (1 - Math.Clamp(reveal.Value, 0, 1)) * 10 * S;
 
@@ -275,8 +293,13 @@ public sealed class WindowPreview : ShellPart
 
     void RemoveThumbnails()
     {
-        foreach (var c in cards) { ThumbnailHost.Unregister(c.Thumb); c.Thumb = 0; }
+        Unregister(cards);
         host?.Hide();
         hostShown = false;
+    }
+
+    static void Unregister(IEnumerable<Card> list)
+    {
+        foreach (var c in list) { ThumbnailHost.Unregister(c.Thumb); c.Thumb = 0; }
     }
 }
