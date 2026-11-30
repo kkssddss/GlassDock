@@ -150,6 +150,7 @@ public sealed unsafe class ShellHost : IDisposable
         // The host closes the menu (giving the keyboard back to the window it came from), then acts.
         menu.Chosen = action => { CloseMenu(giveBackFocus: true); action?.Invoke(); };
         ctx.OpenSettings = settings.Open;
+        ctx.CheckSwitched = h => { if (!WindowOps.SelfElevated) switchCheck = (h, clock.Elapsed.TotalSeconds + 0.6); };
         ctx.OpenDockSettings = () => { settings.ShowSection(SettingsWindow.Page.Dock); settings.Open(); };
         ctx.Quit = () => running = false;
         ctx.Restart = () =>
@@ -264,6 +265,7 @@ public sealed unsafe class ShellHost : IDisposable
 
             double now = clock.Elapsed.TotalSeconds;
             if (trayCheck is { } check && now >= check.At) { trayCheck = null; trayPopup.CheckRightClick(check.Entry); }
+            if (switchCheck is { } sw && now >= sw.At) { switchCheck = null; CheckSwitch(sw.Hwnd); }
             float dt = (float)Math.Clamp(now - last, 0, 0.05);
             last = now;
 
@@ -637,6 +639,21 @@ public sealed unsafe class ShellHost : IDisposable
         DockQuick => "dock",
         _ => null,
     };
+
+    (nint Hwnd, double At)? switchCheck;
+
+    /// <summary>See <see cref="ShellContext.CheckSwitched"/>: the window clicked didn't come up because it runs as administrator.</summary>
+    void CheckSwitch(nint h)
+    {
+        if (!Win32.IsWindow(h)) return;
+        Win32.GetWindowThreadProcessId(h, out uint pid);
+        Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out uint front);
+        if (front == pid && !Win32.IsIconic(h)) return;   // it came
+        if (!WindowOps.IsElevated(pid)) return;
+        Log.Write("switch: an administrator's window didn't come up; Settings opens on General");
+        settings.ShowSection(SettingsWindow.Page.General);
+        settings.Open();
+    }
 
     // ---------- menus ----------
 

@@ -264,6 +264,9 @@ public static partial class Strings
     public static string SetDockTall => T("SetDockTall", "Dock height");
     public static string SetDockTallHint => T("SetDockTallHint", "At least tall enough for its icons");
     public static string SetIconRise => T("SetIconRise", "Icons' height in the Dock");
+    public static string SetSoftBar => T("SetSoftBar", "App buttons");
+    public static string SetSoftBarHint => T("SetSoftBarHint", "All the apps in one long bar, or each on a button of its own");
+    public static string[] SoftBarNames => [T("SoftBarOne", "One bar"), T("SoftBarEach", "Each its own")];
     public static string SetSoftTone => T("SetSoftTone", "Tone");
     public static string SetSoftToneHint => T("SetSoftToneHint", "Blue-white, light grey, or dark: easier on the eyes over a dark wallpaper");
     /// <summary>In the order of <see cref="SoftUI.Tones"/>.</summary>
@@ -387,6 +390,7 @@ public static partial class Strings
     public static string StatusHome => T("StatusHome", "Put the status bar back at the top right");
     public static string SetAutostartHint => T("SetAutostartHint", "Opens GlassDock when you sign in");
     public static string SetRunAsAdmin => T("SetRunAsAdmin", "Run as administrator");
+    public static string AdminBadge => T("AdminBadge", "Admin");
     public static string SetRunAsAdminHint => T("SetRunAsAdminHint", "To control apps that run as administrator (e.g. games); Windows asks once");
     public static string OpenFolder => T("OpenFolder", "Open log folder");
     // The Settings window's pages and headings.
@@ -395,6 +399,13 @@ public static partial class Strings
     public static string SecGeneral => T("SecGeneral", "General");
     public static string HeadStyle => T("HeadStyle", "Style");
     public static string HeadSize => T("HeadSize", "Size & position");
+    public static string HeadText => T("HeadText", "Text");
+    public static string SetTextColor => T("SetTextColor", "Text color");
+    public static string SetTextColorHint => T("SetTextColorHint", "The time, figures and names: automatic, see-through, or a color");
+    public static string SetTextHue => T("SetTextHue", "Hue");
+    public static string SetTextShade => T("SetTextShade", "Dark or light");
+    public static string SetTextOpacity => T("SetTextOpacity", "Text opacity");
+    public static string SetTextOpacityHint => T("SetTextOpacityHint", "From faint to solid");
     public static string HeadIcons => T("HeadIcons", "Icons");
     public static string HeadIsland => T("HeadIsland", "Dynamic Island");
     public static string AboutTitle => T("AboutTitle", "GlassDock preview");

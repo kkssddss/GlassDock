@@ -28,7 +28,10 @@ public sealed class SettingsWindow : ShellPart
     abstract record Row(string Label, string? Hint);
     /// <summary>A small heading over the rows that belong together.</summary>
     sealed record HeaderRow(string Label) : Row(Label, null);
-    sealed record SliderRow(string Label, string? Hint, float Min, float Max, Func<float> Get, Action<float> Set, Func<float, string> Format) : Row(Label, Hint);
+    /// <summary>A slider; <paramref name="Paint"/>: the colors it picks from, shown along its track (by value).</summary>
+    sealed record SliderRow(string Label, string? Hint, float Min, float Max, Func<float> Get, Action<float> Set, Func<float, string> Format, Func<float, Color4>? Paint = null) : Row(Label, Hint);
+    /// <summary>A row of color swatches (see <see cref="TextColors.Choices"/>): automatic, see-through, the fixed colors, the user's own.</summary>
+    sealed record SwatchRow(string Label, string? Hint, Func<int> Get, Action<int> Set) : Row(Label, Hint);
     sealed record ToggleRow(string Label, string? Hint, Func<bool> Get, Action<bool> Set) : Row(Label, Hint);
     sealed record ChoiceRow(string Label, string? Hint, string[] Options, Func<int> Get, Action<int> Set) : Row(Label, Hint);
     /// <summary>A button; <paramref name="Can"/>: whether it would do anything now (if not it's greyed out and does nothing).</summary>
@@ -167,6 +170,7 @@ public sealed class SettingsWindow : ShellPart
                 rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
                 break;
             case "soft":
+                rows.Add(new ChoiceRow(Strings.SetSoftBar, Strings.SetSoftBarHint, Strings.SoftBarNames, () => d.SoftBar ? 0 : 1, i => d.SoftBar = i == 0));
                 rows.Add(new ChoiceRow(Strings.SetSoftTone, Strings.SetSoftToneHint, Strings.SoftTones, () => SoftUI.ToneIndex(d.SoftTone), i => d.SoftTone = SoftUI.Tones[i]));
                 rows.Add(new SliderRow(Strings.SetSoftLight, Strings.SetSoftLightHint, 0, 1, () => d.SoftLight, v => d.SoftLight = v, v => $"{v * 100:0}%"));
                 rows.Add(new SliderRow(Strings.SetSoftClear, Strings.SetSoftClearHint, 0, 0.8f, () => d.SoftClear, v => d.SoftClear = v, v => $"{v * 100:0}%"));
@@ -188,6 +192,7 @@ public sealed class SettingsWindow : ShellPart
                 rows.Add(new SliderRow(Strings.SetCritterSize, Strings.SetCritterSizeHint, 40, 150, () => d.CritterSize, v => d.CritterSize = v, v => $"{v:0}%"));
             }
         }
+        rows.AddRange(TextRows(d));
         rows.AddRange(
         [
             new HeaderRow(Strings.HeadSize),
@@ -206,6 +211,19 @@ public sealed class SettingsWindow : ShellPart
             new ToggleRow(Strings.SetLaunchers, Strings.SetLaunchersHint, () => d.LaunchSection, v => d.LaunchSection = v),
         ]);
         return rows;
+    }
+
+    /// <summary>The color of the Dock's text (and, for a color of their own, its hue and shade), and how opaque it is.</summary>
+    IEnumerable<Row> TextRows(DockSettings d)
+    {
+        yield return new HeaderRow(Strings.HeadText);
+        yield return new SwatchRow(Strings.SetTextColor, Strings.SetTextColorHint, () => TextColors.Index(d.TextColor), i => d.TextColor = TextColors.Choices[i]);
+        if (d.TextColor == "custom")
+        {
+            yield return new SliderRow(Strings.SetTextHue, null, 0, 360, () => d.TextHue, v => d.TextHue = v, v => $"{v:0}°", v => TextColors.Custom(v, 0.5f));
+            yield return new SliderRow(Strings.SetTextShade, null, 0, 1, () => d.TextShade, v => d.TextShade = v, v => $"{v * 100:0}%", v => TextColors.Custom(d.TextHue, v));
+        }
+        yield return new SliderRow(Strings.SetTextOpacity, Strings.SetTextOpacityHint, 0.2f, 1, () => d.TextOpacity, v => d.TextOpacity = v, v => $"{v * 100:0}%");
     }
 
     /// <summary>The Dock's width when the style has something spanning it, its height and the icons' height in it when it has a slab.</summary>
@@ -362,7 +380,9 @@ public sealed class SettingsWindow : ShellPart
                 case SliderRow s:
                 {
                     var track = new Box(ctl.X, ctl.Y + 6 * S, ctl.W - 70 * S, 16 * S);
-                    Widgets.ThinSlider(c, track, (s.Get() - s.Min) / (s.Max - s.Min));
+                    float value = (s.Get() - s.Min) / (s.Max - s.Min);
+                    if (s.Paint is { } paint) ColorTrack(c, track, value, t => paint(s.Min + t * (s.Max - s.Min)));
+                    else Widgets.ThinSlider(c, track, value);
                     c.Text(s.Format(s.Get()), ctl.Right - 62 * S, ctl.Y, 62 * S, ctl.H, 12.5f * S, Ink.Primary, align: TextAlignment.Trailing);
                     break;
                 }
@@ -373,6 +393,12 @@ public sealed class SettingsWindow : ShellPart
                 case ChoiceRow ch:
                     Widgets.Segmented(c, ChoiceBox(rows, i, ch.Options.Length), ch.Options, ch.Get(), S);
                     break;
+                case SwatchRow sw:
+                {
+                    int chosen = sw.Get();
+                    for (int sk = 0; sk < TextColors.Choices.Length; sk++) Swatch(c, SwatchBox(ctl, sk), sk, sk == chosen);
+                    break;
+                }
                 case ButtonRow btn:
                 {
                     var b = new Box(ctl.Right - 150 * S, ctl.Y, 150 * S, 30 * S);
@@ -405,6 +431,76 @@ public sealed class SettingsWindow : ShellPart
         c.DarkInk = false;
         c.Opacity = 1;
         c.Context.Transform = saved;
+    }
+
+    /// <summary>Swatch k of a swatch row, right-aligned in its control's place.</summary>
+    Box SwatchBox(Box ctl, int k)
+    {
+        float pitch = 28 * S, d = 20 * S, x0 = ctl.Right - TextColors.Choices.Length * pitch;
+        return new Box(x0 + k * pitch + (pitch - d) / 2, ctl.Y + 15 * S - d / 2, d, d);
+    }
+
+    /// <summary>
+    /// One swatch: automatic half white, half dark; see-through a checkerboard; the user's own a ring of every
+    /// hue round the color they made; the fixed colors plain. The chosen one has a ring round it.
+    /// </summary>
+    void Swatch(Canvas c, Box b, int k, bool chosen)
+    {
+        float r = b.W / 2;
+        var o = new System.Numerics.Vector2(b.CenterX, b.CenterY);
+        var rim = new Color4(0, 0, 0, 0.22f);
+        if (chosen) c.StrokeRoundRect(b.X - 4 * S, b.Y - 4 * S, b.W + 8 * S, b.H + 8 * S, r + 4 * S, Ctx.Soft ? SoftUI.Accent : new Color4(1, 1, 1, 0.95f), 2 * S);
+        switch (TextColors.Choices[k])
+        {
+            case "auto":
+                c.FillCircle(o.X, o.Y, r, new Color4(1, 1, 1, 1));
+                c.Context.PushAxisAlignedClip(new Vortice.RawRectF(o.X, b.Y - 1, b.Right + 1, b.Bottom + 1), AntialiasMode.Aliased);
+                c.FillCircle(o.X, o.Y, r, new Color4(0.11f, 0.11f, 0.13f, 1));
+                c.Context.PopAxisAlignedClip();
+                break;
+            case "clear":
+            {
+                using var shape = c.RoundedShape(b.X, b.Y, b.W, b.H, r);
+                c.PushClip(shape);
+                c.FillCircle(o.X, o.Y, r, new Color4(0.97f, 0.97f, 0.97f, 1));
+                float cell = b.W / 4;
+                for (int y = 0; y < 4; y++)
+                    for (int x = (y % 2); x < 4; x += 2)
+                        c.FillRoundRect(b.X + x * cell, b.Y + y * cell, cell, cell, 0, new Color4(0.74f, 0.75f, 0.78f, 1));
+                c.PopClip();
+                break;
+            }
+            case "custom":
+                for (int w = 0; w < 24; w++)   // a ring of every hue
+                {
+                    float a0 = w / 24f * MathF.Tau, a1 = (w + 1.2f) / 24f * MathF.Tau;
+                    c.FillPolygon([o, o + r * new System.Numerics.Vector2(MathF.Cos(a0), MathF.Sin(a0)), o + r * new System.Numerics.Vector2(MathF.Cos(a1), MathF.Sin(a1))], TextColors.Hsl(w * 15, 0.85f, 0.55f));
+                }
+                c.FillCircle(o.X, o.Y, r * 0.5f, TextColors.Swatch(C.Dock, k));
+                break;
+            default:
+                c.FillCircle(o.X, o.Y, r, TextColors.Swatch(C.Dock, k));
+                break;
+        }
+        c.StrokeRoundRect(b.X, b.Y, b.W, b.H, r, rim, 1 * S);
+    }
+
+    /// <summary>A slider whose track shows the colors it picks from, its knob filled with the one picked.</summary>
+    void ColorTrack(Canvas c, Box b, float value, Func<float, Color4> paint)
+    {
+        float h = 8 * S, y = b.CenterY - h / 2;
+        using (var shape = c.RoundedShape(b.X, y, b.W, h, h / 2))
+        {
+            c.PushClip(shape);
+            const int steps = 48;
+            float w = b.W / steps;
+            for (int k = 0; k < steps; k++) c.FillRoundRect(b.X + k * w, y, w + 1, h, 0, paint((k + 0.5f) / steps));
+            c.PopClip();
+        }
+        float x = b.X + Math.Clamp(value, 0, 1) * b.W, knob = 9 * S;
+        c.SoftShadow(x, b.CenterY + 2 * S, knob * 1.1f, knob * 0.8f, 0.3f);
+        c.FillCircle(x, b.CenterY, knob, new Color4(1, 1, 1, 1));
+        c.FillCircle(x, b.CenterY, knob - 3 * S, paint(Math.Clamp(value, 0, 1)));
     }
 
     void Switch(Canvas c, Box b, bool on)
@@ -527,6 +623,13 @@ public sealed class SettingsWindow : ShellPart
                 break;
             }
             case ButtonRow btn when btn.Enabled && (held < 0 || held == row): btn.Click(); Dirty = true; break;
+            case SwatchRow sw:
+            {
+                var ctl = Control(rows, row);
+                for (int k = 0; k < TextColors.Choices.Length; k++)
+                    if (SwatchBox(ctl, k).Inflate(4 * S).Contains(p)) { sw.Set(k); Changed(true); break; }
+                break;
+            }
         }
     }
 }

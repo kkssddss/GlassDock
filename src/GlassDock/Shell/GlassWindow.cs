@@ -173,6 +173,9 @@ public sealed unsafe class GlassWindow : IDisposable
 
     public static bool IsOurs(nint hwnd) => windows.ContainsKey(hwnd);
 
+    /// <summary>The window a part is drawn in (0 when it has none).</summary>
+    public static nint HwndOf(ShellPart part) => windows.Values.FirstOrDefault(w => w.Part == part)?.Hwnd ?? 0;
+
     public void Dispose()
     {
         Surface.Dispose();

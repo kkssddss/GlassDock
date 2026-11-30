@@ -66,6 +66,12 @@ public sealed class ShellContext
     public bool MicInUse { get; set; }
     public bool CameraInUse { get; set; }
     public Action OpenSettings { get; set; } = () => { };
+    /// <summary>
+    /// After a click meant to bring a window to the front: a moment later, if it didn't come (Windows doesn't let a
+    /// program that isn't running as administrator bring up one that is, a game for instance), the Settings window
+    /// opens on its General page, where GlassDock can be set to run as administrator.
+    /// </summary>
+    public Action<nint> CheckSwitched { get; set; } = _ => { };
     /// <summary>Opens the Settings window on its Dock page (from the Dock's right-click menus).</summary>
     public Action OpenDockSettings { get; set; } = () => { };
     /// <summary>

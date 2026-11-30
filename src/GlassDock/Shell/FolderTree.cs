@@ -20,8 +20,9 @@ namespace GlassDock.Shell;
 /// Nothing pops: a row grows out of the item it belongs to, its sheet spreading from
 /// there while its files fly out to their places one after another; a row that goes
 /// (another folder opened, stepping back, closing) gathers back into its parent the same
-/// way, and rows that have to make room glide there. Used by FolderPopup and
-/// DesktopFolders, which decide when it opens and closes.
+/// way, and rows that have to make room glide there. A file or folder in it can be dragged
+/// out, as from Explorer (see FileDrag). Used by FolderPopup and DesktopFolders, which
+/// decide when it opens and closes.
 /// </summary>
 public sealed class FolderTree(ShellContext ctx)
 {
@@ -50,6 +51,9 @@ public sealed class FolderTree(ShellContext ctx)
     float hoverTime;
     Spring crumbIn = new(0, 0.3f, 1f, 0.002f);
     string crumbText = "";
+    // a file or folder held down: dragged far enough, it's dragged out (see DragOut)
+    (int level, int index) pressCell = (-1, -1);
+    Vector2 pressAt;
 
     float S => ctx.S;
     DesktopSettings Set => ctx.Config.Desktop;
@@ -125,6 +129,7 @@ public sealed class FolderTree(ShellContext ctx)
         Group = null;
         hoverCell = (-1, -1);
         hoverCrumb = false;
+        pressCell = (-1, -1);
     }
 
     /// <summary>Rows on their way out: they keep where they are and gather back into their parent.</summary>
@@ -495,6 +500,28 @@ public sealed class FolderTree(ShellContext ctx)
         hoverCrumb = false;
         hoverTime = 0;
     }
+
+    /// <summary>The pointer went down on the tree: true on a file or folder (it may be dragged out, see <see cref="DragOut"/>).</summary>
+    public bool PointerDown(Vector2 p)
+    {
+        var cell = CellUnder(p);
+        pressCell = CellItem(cell) is null ? (-1, -1) : cell;
+        pressAt = p;
+        return pressCell.level >= 0;
+    }
+
+    /// <summary>While one is held: its path, once, when it's been dragged far enough to drag it out of the tree.</summary>
+    public string? DragOut(Vector2 p)
+    {
+        if (pressCell.level < 0 || Vector2.Distance(p, pressAt) < 6 * S) return null;
+        var item = CellItem(pressCell);
+        pressCell = (-1, -1);
+        hoverTime = 0;
+        return item?.Path;
+    }
+
+    /// <summary>Let go (or the mouse went elsewhere): nothing held any more.</summary>
+    public void PointerUp() => pressCell = (-1, -1);
 
     /// <summary>A click on the tree: a file opens, a folder opens its row (or itself in Explorer when already open). False when it wasn't on the tree.</summary>
     public bool Click(Vector2 p)

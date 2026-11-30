@@ -22,6 +22,8 @@ public sealed class WindowPreview : ShellPart
         public string Title = "";
         public nint Thumb;
         public float Aspect = 1.6f;
+        /// <summary>Its program runs as administrator and GlassDock doesn't: Windows won't let GlassDock bring it up.</summary>
+        public bool Admin;
     }
 
     Spring reveal = new(0, 0.42f, 0.82f, 0.002f);
@@ -72,7 +74,8 @@ public sealed class WindowPreview : ShellPart
         foreach (var w in forApp.Windows)
         {
             if (!Win32.IsWindow(w)) continue;
-            var card = new Card { Hwnd = w, Title = Win32.WindowText(w) };
+            Win32.GetWindowThreadProcessId(w, out uint pid);
+            var card = new Card { Hwnd = w, Title = Win32.WindowText(w), Admin = !WindowOps.SelfElevated && WindowOps.IsElevated(pid) };
             if (!Win32.IsIconic(w) && Win32.GetWindowRect(w, out var r) && r.Height > 0) card.Aspect = Math.Clamp(r.Width / (float)r.Height, 0.6f, 2.4f);
             cards.Add(card);
         }
@@ -186,7 +189,17 @@ public sealed class WindowPreview : ShellPart
             if (i == hover) c.FillRoundRect(card.X, card.Y, card.W, card.H, 12 * S, new Color4(1, 1, 1, 0.14f));
             var icon = app is null ? null : Ctx.Icons.Get(app.Shortcut ?? app.Path);
             if (icon is not null) c.Image(icon, card.X + Pad, card.Y + 7 * S, 16 * S, 16 * S);
-            c.Text(shown[i].Title, card.X + Pad + 22 * S, card.Y + 2 * S, card.W - 2 * Pad - 48 * S, TitleH - 4 * S, 12 * S, Ink.Primary, FontWeight.SemiBold);
+            float badge = 0;
+            if (shown[i].Admin)
+            {
+                // runs as administrator: a small orange tag (a click that can't bring it up opens the setting for it)
+                badge = Ctx.Canvas.Measure(Strings.AdminBadge, 10.5f * S, FontWeight.SemiBold) + 12 * S;
+                float bx = card.Right - Pad - 26 * S - badge, by = card.Y + 7 * S;
+                c.FillRoundRect(bx, by, badge, 17 * S, 8.5f * S, new Color4(0.95f, 0.55f, 0.12f, 0.9f));
+                c.Text(Strings.AdminBadge, bx, by, badge, 17 * S, 10.5f * S, Ink.Primary, FontWeight.SemiBold, TextAlignment.Center, shadow: false);
+                badge += 6 * S;
+            }
+            c.Text(shown[i].Title, card.X + Pad + 22 * S, card.Y + 2 * S, card.W - 2 * Pad - 48 * S - badge, TitleH - 4 * S, 12 * S, Ink.Primary, FontWeight.SemiBold);
             if (i == hover)
             {
                 var x = CloseBox(i).Offset(0, Rise);
@@ -241,6 +254,7 @@ public sealed class WindowPreview : ShellPart
         }
         Hide();
         WindowOps.Focus(card.Hwnd);
+        Ctx.CheckSwitched(card.Hwnd);
     }
 
     public override void OnWheel(Vector2 p, int delta)

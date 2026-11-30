@@ -72,8 +72,16 @@ public sealed class Dock : ShellPart
     // Round the icons; the soft style's slab is roomier, its buttons sitting in it with space round them.
     float PadX => Icon * (Soft ? 20 : 15) / 56;
     float PadY => Icon * (Soft ? 14 : 11) / 56;
-    /// <summary>How wide a button is for its height: in the soft style long, like the keys of a soft UI; else square.</summary>
-    float Stretch => Soft ? 1.4f : 1;
+    /// <summary>The soft style with the apps (and the folders, the launchers) in one long bar each, not on a button each.</summary>
+    bool Bars => Soft && Set.SoftBar;
+    /// <summary>What goes in a bar: everything but the tray's chevron, the time's row and the Dock's controls.</summary>
+    static bool InBar(Kind k) => k is not (Kind.Tray or Kind.Status or Kind.DockControl);
+    /// <summary>How wide a slot is for its height: in the soft style a long button (square in a bar); else square.</summary>
+    float StretchOf(Kind k) => !Soft || Bars && InBar(k) ? 1 : 1.4f;
+    /// <summary>How far apart the apps are, for their height.</summary>
+    float Stretch => StretchOf(Kind.App);
+    /// <summary>A bar's ends: the room between its first and last icons and its edges.</summary>
+    float BarPad => Icon * 0.16f + Gap * 0.5f;
     // The line style's line (the ice style's snow) sits ShelfGap below the icons; the animals walk on it.
     float ShelfRoom => Line ? Math.Clamp(Set.ShelfGap, 0, 120) * S : 0;
     float BottomPad => Line ? PadY * 0.6f : PadY;
@@ -225,6 +233,22 @@ public sealed class Dock : ShellPart
         if (changed) Dirty = true;
     }
 
+    /// <summary>The room before slot i besides the slots and their gaps: the lines between sections, and the bars' ends.</summary>
+    float Extra(int i)
+    {
+        float x = linesBefore[i] * LineStep;
+        if (Bars)
+            for (int j = 0; j <= i; j++)
+            {
+                if (BarStart(j)) x += BarPad;
+                if (j < i && BarEnd(j)) x += BarPad;
+            }
+        return x;
+    }
+    float ExtraAll => slots.Count == 0 ? 0 : Extra(slots.Count - 1) + (Bars && BarEnd(slots.Count - 1) ? BarPad : 0);
+    bool BarStart(int i) => InBar(slots[i].Kind) && (i == 0 || !InBar(slots[i - 1].Kind) || Section(slots[i - 1].Kind) != Section(slots[i].Kind));
+    bool BarEnd(int i) => InBar(slots[i].Kind) && (i == slots.Count - 1 || !InBar(slots[i + 1].Kind) || Section(slots[i + 1].Kind) != Section(slots[i].Kind));
+
     /// <summary>A line goes wherever the section changes.</summary>
     void CountLines()
     {
@@ -365,7 +389,7 @@ public sealed class Dock : ShellPart
     // ---------- layout ----------
 
     /// <summary>A slot's width at rest: an icon (the tray's chevron is narrower), or the time's own width.</summary>
-    float BaseW(int i) => slots[i].Kind switch { Kind.Status => StatusW, Kind.Tray => TrayW, _ => Icon * Stretch };
+    float BaseW(int i) => slots[i].Kind switch { Kind.Status => StatusW, Kind.Tray => TrayW, var k => Icon * StretchOf(k) };
     const float TrayNarrow = 0.6f;
     /// <summary>The tray's chevron: narrower than an icon; in the soft style a button as tall as the time's.</summary>
     float TrayW => Soft ? PillH : Icon * TrayNarrow;
@@ -374,7 +398,7 @@ public sealed class Dock : ShellPart
     {
         get
         {
-            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + Lines * LineStep;
+            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + ExtraAll;
             for (int i = 0; i < slots.Count; i++) w += BaseW(i);
             return w + Spare(w);
         }
@@ -384,7 +408,7 @@ public sealed class Dock : ShellPart
     /// <summary>Center of slot i without any magnification (keeps the falloff stable).</summary>
     float BaseCenter(int i)
     {
-        float x = CenterX - BaseWidth / 2 + PadX + Spare(ContentBaseWidth) / 2 + linesBefore[i] * LineStep;
+        float x = CenterX - BaseWidth / 2 + PadX + Spare(ContentBaseWidth) / 2 + Extra(i);
         for (int j = 0; j < i; j++) x += BaseW(j) + Gap;
         return x + BaseW(i) / 2;
     }
@@ -393,14 +417,14 @@ public sealed class Dock : ShellPart
     {
         Kind.Status => StatusW,
         Kind.Tray => TrayW * slots[i].Scale.Value,
-        _ => Icon * Stretch * slots[i].Scale.Value,
+        var k => Icon * StretchOf(k) * slots[i].Scale.Value,
     };
 
     float CurrentWidth
     {
         get
         {
-            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + Lines * LineStep;
+            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + ExtraAll;
             for (int i = 0; i < slots.Count; i++) w += SlotWidth(i);
             return w + Spare(w);
         }
@@ -421,7 +445,7 @@ public sealed class Dock : ShellPart
         var dock = DockBox;
         float x = dock.X + PadX + (dock.W - ContentWidth) / 2;
         for (int j = 0; j < i; j++) x += SlotWidth(j) + Gap;
-        x += linesBefore[i] * LineStep;
+        x += Extra(i);
         float w = SlotWidth(i), h = slots[i].Kind == Kind.Status ? Icon : Icon * slots[i].Scale.Value;
         return new Box(x, IconsBottom(dock) - h, w, h);
     }
@@ -441,6 +465,9 @@ public sealed class Dock : ShellPart
             if (dragging) h += 160 * S;   // room to drag an icon up and out
             // The band of ice round the Dock and its heaps of snow (the animals have a window of their own).
             if (Iced) h = MathF.Max(h, DockHeight + IceGap + 30 * S + Math.Max(0, Set.BottomMargin) * S);
+            // Room for the time's card all along (it shows while the pointer rests on the time): were the window
+            // to grow as it comes and shrink as it goes, the Dock would shake under the pointer.
+            if (Ctx.StatusInDock) h = MathF.Max(h, DockHeight + Math.Max(0, Set.BottomMargin) * S + 18 * S + TimeCardMaxH);
             if (TimeCard is { } card) h = MathF.Max(h, Ctx.Height - card.Y + 8 * S);
             h = MathF.Ceiling(h / (32 * S)) * 32 * S;   // fewer window resizes while a size slider moves
             return new Box(0, Ctx.Height - h, Ctx.Width, h);
@@ -503,6 +530,9 @@ public sealed class Dock : ShellPart
         return lines;
     }
 
+    /// <summary>The time's card at its tallest (three lines).</summary>
+    float TimeCardMaxH => (16 + 22 + 2 * 19) * S;
+
     Box? TimeCard
     {
         get
@@ -537,6 +567,7 @@ public sealed class Dock : ShellPart
     /// <summary>The lines between the sections (like the macOS Dock's divider).</summary>
     IEnumerable<Box> LineBoxes(Box dock)
     {
+        if (Bars) yield break;   // the bars part the sections themselves
         for (int i = 1; i < slots.Count; i++)
             if (linesBefore[i] != linesBefore[i - 1])
                 yield return new Box(IconBox(i - 1).Right + Gap, IconsBottom(dock) - Icon, LineW, Icon);
@@ -575,7 +606,8 @@ public sealed class Dock : ShellPart
         for (int i = 0; i < slots.Count; i++)
         {
             var b = IconBox(i);
-            if (p.X >= b.X - Gap / 2 && p.X < b.Right + Gap / 2) return i;
+            float left = Bars && BarStart(i) ? BarPad + Gap / 2 : Gap / 2, right = Bars && BarEnd(i) ? BarPad + Gap / 2 : Gap / 2;
+            if (p.X >= b.X - left && p.X < b.Right + right) return i;
         }
         return -1;
     }
@@ -722,14 +754,15 @@ public sealed class Dock : ShellPart
 
     float HoverOpen => Math.Clamp(Ctx.Config.Desktop.HoverSeconds, 0.2f, 5);
 
-    void OpenFolder(Slot slot)
+    /// <param name="byHover">Opened by the pointer resting on it: it closes again once the pointer has left it and its tree.</param>
+    void OpenFolder(Slot slot, bool byHover = false)
     {
         if (Folders is null || Ctx.DesktopGroups.Groups.FirstOrDefault(g => g.Name == slot.Group) is not { Items: not null } group) return;
         Ctx.SetPanel(null);
         Ctx.Preview?.Hide();
         Folders.Open(group.Name, group.Items,
             () => slots.IndexOf(slot) is int i and >= 0 ? RestBox(i) : default,
-            () => slots.IndexOf(slot) is int j and >= 0 ? IconBox(j).Inflate(Gap / 2) : default);
+            () => slots.IndexOf(slot) is int j and >= 0 ? IconBox(j).Inflate(Gap / 2) : default, byHover);
         folderHover = 0;
         Dirty = true;
     }
@@ -788,7 +821,7 @@ public sealed class Dock : ShellPart
     {
         get
         {
-            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + Lines * LineStep;
+            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + ExtraAll;
             for (int i = 0; i < slots.Count; i++) w += SlotWidth(i);
             return w;
         }
@@ -797,7 +830,7 @@ public sealed class Dock : ShellPart
     {
         get
         {
-            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + Lines * LineStep;
+            float w = 2 * PadX + Math.Max(0, slots.Count - 1) * Gap + ExtraAll;
             for (int i = 0; i < slots.Count; i++) w += BaseW(i);
             return w;
         }
@@ -824,6 +857,8 @@ public sealed class Dock : ShellPart
     {
         var dock = DockBox;
         float floor = LineY(dock);
+        TextColors.Apply(c, Set, Soft);   // the text in the user's color
+        if (Bars) DrawBars(c, dock);
         if (Line && !Iced)
         {
             // A thin shelf the icons stand on, with a soft glow.
@@ -843,7 +878,13 @@ public sealed class Dock : ShellPart
                 DrawTray(c, icon, i == hover && !Soft);
                 continue;
             }
-            if (Soft) DrawSoftButton(c, icon, pressed && i == pressedSlot && !dragging && !movingDock);   // pressed in while it's clicked
+            bool down = pressed && i == pressedSlot && !dragging && !movingDock;
+            if (Bars && InBar(slot.Kind))
+            {
+                // in a bar: a well pressed into the bar under it while it's clicked
+                if (down) { float d = Icon * 0.92f; SoftUI.Pressed(c, new Box(icon.CenterX - d / 2, IconsBottom(dock) - Icon + (Icon - d) / 2, d, d), d * SoftUI.Corner, d * 0.07f, d * 0.09f); }
+            }
+            else if (Soft) DrawSoftButton(c, icon, down);   // pressed in while it's clicked
             else c.SoftShadow(icon.CenterX, IconsBottom(dock) + PadY * 0.4f, icon.W * 0.42f, Icon * 0.11f, 0.3f);
             if (slot.Alert)   // asking for attention: an orange glow behind it, like a flashing taskbar button
             {
@@ -852,7 +893,7 @@ public sealed class Dock : ShellPart
                 c.FillRoundRect(halo.X, halo.Y, halo.W, halo.H, halo.W * 0.26f, new Color4(AlertColor.R, AlertColor.G, AlertColor.B, 0.55f));
                 c.StrokeRoundRect(halo.X, halo.Y, halo.W, halo.H, halo.W * 0.26f, new Color4(1, 0.75f, 0.4f, 0.95f), 1.6f * S);
             }
-            DrawIcon(c, slot, Soft ? Round(icon).Inflate(-icon.H * 0.17f) : icon);   // in the middle of its long button in the soft style
+            DrawIcon(c, slot, Soft ? Round(icon).Inflate(-icon.H * (Bars && InBar(slot.Kind) ? 0.14f : 0.17f)) : icon);   // in the middle of its button (or its place in the bar) in the soft style
             // Resting on a folder: a thin bar fills up until it opens.
             if (slot.Kind == Kind.Folder && i == hover && folderHover > 0.05f && Folders?.Group != slot.Group)
                 DesktopFolders.Progress(c, icon.X + icon.W * 0.16f, icon.Bottom - icon.W * 0.12f, icon.W * 0.68f, folderHover / HoverOpen, S);
@@ -900,6 +941,21 @@ public sealed class Dock : ShellPart
             c.DarkInk = false;
         }
         if (TimeCard is { } card) DrawTimeCard(c, card);
+        TextColors.Reset(c);
+    }
+
+    /// <summary>The soft style's bars: one long raised button under each run of apps, of folders, of launchers.</summary>
+    void DrawBars(Canvas c, Box dock)
+    {
+        for (int i = 0; i < slots.Count; i++)
+        {
+            if (!BarStart(i)) continue;
+            int j = i;
+            while (!BarEnd(j)) j++;
+            float x0 = IconBox(i).X - BarPad, x1 = IconBox(j).Right + BarPad;
+            SoftUI.Raised(c, new Box(x0, IconsBottom(dock) - Icon, x1 - x0, Icon), Icon * SoftUI.Corner, Icon * 0.09f, Icon * 0.11f);
+            i = j;
+        }
     }
 
     /// <summary>
@@ -976,7 +1032,7 @@ public sealed class Dock : ShellPart
         if (hover >= 0 && hover < slots.Count && slots[hover].Kind == Kind.Folder && Folders?.Group != slots[hover].Group && slots[hover] != closedByClick && !dragging && !movingDock && !pressed)
         {
             folderHover += dt;
-            if (folderHover >= HoverOpen) OpenFolder(slots[hover]);
+            if (folderHover >= HoverOpen) OpenFolder(slots[hover], byHover: true);
             moving = true;
         }
         // The panels drop from the time when it lives here.
@@ -1062,7 +1118,7 @@ public sealed class Dock : ShellPart
         moveStartOffset = Set.OffsetX;
         // Apps and kept icons can be dragged; keep the mouse in case this becomes a drag.
         int i = moveArmed ? -1 : HitSlot(p);
-        dragSlot = i >= 0 && slots[i].Kind is Kind.App or Kind.Extra ? slots[i] : null;
+        dragSlot = i >= 0 && slots[i].Kind is Kind.App or Kind.Extra or Kind.Folder ? slots[i] : null;   // folders: along their section, to reorder
         return dragSlot is not null || moveArmed;
     }
 
@@ -1074,13 +1130,14 @@ public sealed class Dock : ShellPart
     }
 
     /// <summary>Above the Dock: letting go there takes the icon out.</summary>
-    bool Removing => dragging && dragPos.Y < DockBox.Y - Grow - Icon * 1.2f;
+    bool Removing => dragging && dragSlot?.Kind != Kind.Folder && dragPos.Y < DockBox.Y - Grow - Icon * 1.2f;
 
     /// <summary>Moves the dragged icon to where the pointer is: its place among the others, or onto the tray past the line.</summary>
     void DragTo(Vector2 p)
     {
         dragPos = p;
         var slot = dragSlot!;
+        if (slot.Kind == Kind.Folder) { DragFolder(slot, p); return; }
         // Over the tray icon it goes in the tray; over a launcher, that launcher opens it too.
         int tray = slots.FindIndex(x => x.Kind == Kind.Tray);
         dropToTray = tray >= 0 && !Removing && MathF.Abs(p.X - IconBox(tray).CenterX) < (Icon + Gap) / 2 + Icon * 0.2f;
@@ -1104,6 +1161,41 @@ public sealed class Dock : ShellPart
         Dirty = true;
     }
 
+    /// <summary>A desktop folder dragged along its section: its place among the other folders.</summary>
+    void DragFolder(Slot slot, Vector2 p)
+    {
+        dropToTray = false;
+        dropToLaunch = -1;
+        var centers = new Dictionary<Slot, float>();
+        for (int i = 0; i < slots.Count; i++) centers[slots[i]] = IconBox(i).CenterX;
+        var folders = slots.Where(s => s.Kind == Kind.Folder && s != slot).ToList();
+        folders.Insert(folders.Count(s => centers[s] < p.X), slot);
+        int first = slots.FindIndex(s => s.Kind == Kind.Folder);
+        var next = slots.Where(s => s.Kind != Kind.Folder).ToList();
+        next.InsertRange(first, folders);
+        if (!next.SequenceEqual(slots))
+        {
+            slots.Clear();
+            slots.AddRange(next);
+            CountLines();
+        }
+        Dirty = true;
+    }
+
+    /// <summary>The folders' new order, in the settings (the folders not in the Dock, being empty, keep their places).</summary>
+    void DropFolders()
+    {
+        var order = slots.Where(s => s.Kind == Kind.Folder).Select(s => s.Group).ToList();
+        var groups = Ctx.Config.Desktop.Groups;
+        var shown = order.Select(name => groups.FirstOrDefault(g => g.Name == name)).ToList();
+        if (shown.Any(g => g is null) || shown.Distinct().Count() != shown.Count) return;
+        var queue = new Queue<DesktopGroup>(shown!);
+        var next = groups.Select(g => order.Contains(g.Name) ? queue.Dequeue() : g).ToList();
+        Ctx.Config.Desktop.Groups = next;
+        Ctx.DesktopGroups.Tick(next);   // sorted at once, so the Dock doesn't show the old order for a frame
+        Ctx.Store.Save();
+    }
+
     /// <summary>Lets go of a dragged icon: takes it out, puts it in the tray, or remembers its new place.</summary>
     void Drop()
     {
@@ -1113,6 +1205,13 @@ public sealed class Dock : ShellPart
         dragging = dropToTray = false;
         dropToLaunch = -1;
         dragSlot = null;
+        if (slot.Kind == Kind.Folder)
+        {
+            DropFolders();
+            refreshPending = false;
+            Refresh();
+            return;
+        }
         if (toLaunch >= 0 && toLaunch < slots.Count && (slot.App?.Shortcut ?? slot.App?.Path ?? slot.Extra?.Path) is string app)
         {
             if (slots[toLaunch].Launch is { } group) AddToLauncher(group, [app]);
@@ -1167,7 +1266,12 @@ public sealed class Dock : ShellPart
             Dirty = true;
             return;
         }
-        if (dragSlot is not null && !dragging && Vector2.Distance(p, pressPos) > 6 * S) { dragging = true; Ctx.Preview?.Hide(); }
+        if (dragSlot is not null && !dragging && Vector2.Distance(p, pressPos) > 6 * S)
+        {
+            dragging = true;
+            Ctx.Preview?.Hide();
+            if (dragSlot.Kind == Kind.Folder) Folders?.Close();
+        }
         if (dragging) { DragTo(p); return; }
         // Only what changes the picture redraws: another icon under the pointer, another part of the time.
         int h = HitSlot(p), f = FocusSlot(p);
@@ -1260,9 +1364,16 @@ public sealed class Dock : ShellPart
             case Kind.App or Kind.Extra when slot.App is { } app && Modified(slot, app):
                 break;
             case Kind.App:
+            {
                 if (!slot.Running) Kick(slot);
+                // (brought to the front, not minimized: see that it came)
+                var windows = slot.App!.Windows.Where(Win32.IsWindow).ToList();
+                nint front = Win32.GetForegroundWindow();
+                bool toFront = windows.Count > 0 && !(windows.Contains(front) && !Win32.IsIconic(front));
                 AppLauncher.Activate(slot.App!);
+                if (toFront) Ctx.CheckSwitched(windows[0]);
                 break;
+            }
             case Kind.Extra:
                 if (slot.App is { } kept) AppLauncher.Activate(kept);
                 else RunExtra(slot);

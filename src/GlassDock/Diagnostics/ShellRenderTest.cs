@@ -118,9 +118,13 @@ public static unsafe class ShellRenderTest
                 store.Config.DockExtras = [];
             }
             // ":soft" (before ":demo"): any picture in the soft style, panels and all; ":clear" also see-through,
-            // ":digital" with the time in numbers.
+            // ":digital" with the time in numbers; ":buttons" the soft style's apps on a button each, not in a bar;
+            // ":text-clear" / ":text-pink" the Dock's text see-through / in a color of the user's own (these last).
             foreach (var (tag, set) in new (string, Action)[]
             {
+                (":text-clear", () => store.Config.Dock.TextColor = "clear"),
+                (":text-pink", () => { store.Config.Dock.TextColor = "custom"; store.Config.Dock.TextHue = 335; store.Config.Dock.TextShade = 0.42f; }),
+                (":buttons", () => store.Config.Dock.SoftBar = false),
                 (":digital", () => store.Config.Appearance.ClockFace = "digital"),
                 (":free", () => store.Config.Appearance.StatusPlace = "free"),
                 (":clear", () => store.Config.Dock.SoftClear = 0.55f),

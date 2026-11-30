@@ -12,9 +12,10 @@ namespace GlassDock.Shell.Parts;
 /// section of the Dock instead): the desktop's files sorted by type into a few glass
 /// folders in a row at the top left (Windows' own icons are hidden), in a window that
 /// stays on the desktop under every other window. Resting the pointer on a folder opens
-/// it and pins it as a tree growing down (see FolderTree); anything clicked outside
-/// closes it. The folders can be dragged; right-click for the desktop folder and the
-/// settings.
+/// it as a tree growing down (see FolderTree), which goes again a moment after the
+/// pointer has left the folders and the tree; a click opens it to stay, until something
+/// outside is clicked. The folders can be dragged, and so can the files and folders in
+/// the tree (out, as from Explorer); right-click for the desktop folder and the settings.
 /// </summary>
 public sealed class DesktopFolders : ShellPart
 {
@@ -23,6 +24,8 @@ public sealed class DesktopFolders : ShellPart
     int hoverTile = -1;
     int closedByClick = -1;   // a folder closed with a click stays closed until the pointer leaves it
     float hoverTime;
+    bool openedByHover;       // closes again once the pointer has left
+    float away;
     // dragging the folders
     bool pressed, dragged;
     Vector2 pressAt, pressOffset;
@@ -61,8 +64,10 @@ public sealed class DesktopFolders : ShellPart
         tree.OpenFirstFolder();
     }
 
-    void Open(int g)
+    void Open(int g, bool byHover = false)
     {
+        openedByHover = byHover;
+        away = 0;
         tree.Anchor = TileArea(g);
         tree.Open(Groups[g].Name, Groups[g].Items);
         Dirty = true;
@@ -164,8 +169,14 @@ public sealed class DesktopFolders : ShellPart
         if (hoverTile >= 0 && hoverTile != OpenTile && hoverTile != closedByClick && !pressed)
         {
             hoverTime += dt;
-            if (hoverTime >= HoverOpen) { Open(hoverTile); hoverTime = 0; }
+            if (hoverTime >= HoverOpen) { Open(hoverTile, byHover: true); hoverTime = 0; }
             moving = true;
+        }
+        // Opened by resting on it: it goes a moment after the pointer has left the folders and the tree.
+        if (tree.IsOpen && openedByHover && !pressed && !Ctx.MenuOpen())
+        {
+            if (HitAreas.Any(a => a.Contains(Ctx.Cursor))) away = 0;
+            else if ((away += dt) > 0.4f) tree.Close();
         }
         // Pinned: a click anywhere else (another window, the empty desktop) closes it.
         GlobalClicks.Listen(this, tree.IsOpen && !Ctx.Offscreen);
@@ -200,6 +211,7 @@ public sealed class DesktopFolders : ShellPart
             }
             return;
         }
+        if (tree.DragOut(p) is string path) { FileDrag.Start(GlassWindow.HwndOf(this), path); Dirty = true; return; }
         int tile = TileAt(p);
         bool changed = tree.PointerMove(p);
         if (tile != hoverTile) { hoverTile = tile; hoverTime = 0; closedByClick = -1; changed = true; }
@@ -218,7 +230,7 @@ public sealed class DesktopFolders : ShellPart
 
     public override bool OnPointerDown(Vector2 p)
     {
-        if (TileAt(p) < 0) return false;
+        if (TileAt(p) < 0) return tree.PointerDown(p);   // a file or folder in the tree: it may be dragged out
         pressed = true;
         dragged = false;
         pressAt = p;
@@ -241,6 +253,16 @@ public sealed class DesktopFolders : ShellPart
             return;
         }
         if (tree.Click(p)) Dirty = true;
+        tree.PointerUp();
+    }
+
+    /// <summary>The mouse went elsewhere while held: the folders stay where they were dragged to.</summary>
+    public override void OnCaptureLost()
+    {
+        tree.PointerUp();
+        if (!pressed) return;
+        if (dragged) Ctx.Store.Save();
+        pressed = dragged = false;
     }
 
     public override void OnRightClick(Vector2 p)

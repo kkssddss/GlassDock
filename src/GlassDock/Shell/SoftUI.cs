@@ -30,6 +30,8 @@ public static class SoftUI
     public static Color4 Surface { get; private set; } = new(0.79f, 0.79f, 0.8f, 1);
     static Color4 Shade = new(0.5f, 0.5f, 0.53f, 1), Glow = new(0.93f, 0.93f, 0.94f, 1);
     static float depth = 1;
+    /// <summary>See-through text on the surface: the surface's own colour, its upper edges in shadow and its lower ones lit, as if pressed in.</summary>
+    public static Canvas.TextLook CarvedText => new(Canvas.Darker(Surface, 0.07f), true, Glow, Shade);
     /// <summary>The tone chosen (see <see cref="Tones"/>).</summary>
     public static string Tone { get; private set; } = "blue";
     /// <summary>The dark tone: light text on it.</summary>

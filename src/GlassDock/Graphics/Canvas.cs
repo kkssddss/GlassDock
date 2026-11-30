@@ -120,12 +120,45 @@ public sealed class Canvas : IDisposable
     Color4 Adapt(Color4 c, bool fill) =>
         DarkInk && c.R > 0.9f && c.G > 0.9f && c.B > 0.9f && (!fill || c.A < 0.6f) ? new Color4(DarkText.R, DarkText.G, DarkText.B, c.A) : c;
 
+    /// <summary>
+    /// The user's own look for text in white ink (set while a part that follows it is drawn; null: white or
+    /// dark as the backdrop wants). <see cref="TextLook.Edges"/>: see-through text, only its edges showing, as
+    /// if pressed into the surface: its face in <see cref="TextLook.Face"/>, its upper edges in shadow
+    /// (<see cref="TextLook.Dark"/>) and its lower ones lit (<see cref="TextLook.Light"/>).
+    /// </summary>
+    public sealed record TextLook(Color4 Face, bool Edges = false, Color4 Light = default, Color4 Dark = default);
+    public TextLook? Look { get; set; }
+    /// <summary>How opaque text in white ink is (the user's text opacity, while a part that follows it is drawn).</summary>
+    public float TextOpacity { get; set; } = 1;
+
+    static bool WhiteInk(Color4 c) => c.R > 0.9f && c.G > 0.9f && c.B > 0.9f;
+    /// <summary>A color with its alpha multiplied by k.</summary>
+    public static Color4 Faded(Color4 c, float k) => new(c.R, c.G, c.B, c.A * k);
+
     /// <summary>One line of text, vertically centered in the box, with a faint shadow for contrast on glass.</summary>
     public void Text(string text, float x, float y, float width, float height, float size, Color4 color,
         FontWeight weight = FontWeight.Normal, TextAlignment align = TextAlignment.Leading, bool shadow = true)
     {
         var format = TextFormat(size, weight, align);
         var options = Moving ? DrawTextOptions.NoSnap : DrawTextOptions.None;
+        if (WhiteInk(color) && Look is { } look)
+        {
+            float a = color.A * TextOpacity;
+            if (look.Edges)
+            {
+                float e = MathF.Max(0.8f, size / 18);
+                Context.DrawText(text, format, new Rect(x - e, y - e, width, height), Brush(Faded(look.Dark, a)), options, MeasuringMode.Natural);
+                Context.DrawText(text, format, new Rect(x + e, y + e, width, height), Brush(Faded(look.Light, a)), options, MeasuringMode.Natural);
+            }
+            else if (shadow && 0.3f * look.Face.R + 0.59f * look.Face.G + 0.11f * look.Face.B > 0.6f)   // light text: its faint shadow
+            {
+                float o = MathF.Max(1, size / 14);
+                Context.DrawText(text, format, new Rect(x, y + o, width, height), Brush(new Color4(0, 0, 0, 0.3f * a)), options, MeasuringMode.Natural);
+            }
+            Context.DrawText(text, format, new Rect(x, y, width, height), Brush(Faded(look.Face, a)), options, MeasuringMode.Natural);
+            return;
+        }
+        if (WhiteInk(color)) color = Faded(color, TextOpacity);
         var adapted = Adapt(color, fill: false);
         if (shadow && adapted == color)   // dark text needs no shadow
         {

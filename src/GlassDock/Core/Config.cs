@@ -119,6 +119,19 @@ public sealed class DockSettings
     public float SoftClear { get; set; }
     /// <summary>The soft style: how round its corners are (0 nearly square, 1 round).</summary>
     public float SoftRound { get; set; } = 0.33f;
+    /// <summary>The soft style: the apps (and the folders, the launchers) in one long bar each, instead of a button each.</summary>
+    public bool SoftBar { get; set; } = true;
+    /// <summary>
+    /// The color of the Dock's text (the time, the figures, the names): "auto" (white or dark, whichever reads
+    /// on what's behind), "clear" (see-through: only its edges show, as if pressed into the surface), "custom"
+    /// (<see cref="TextHue"/> and <see cref="TextShade"/>), or a color as "#RRGGBB".
+    /// </summary>
+    public string TextColor { get; set; } = "auto";
+    /// <summary>The custom text color: its hue (0 to 360) and how dark or light it is (0 dark, 0.5 full, 1 light).</summary>
+    public float TextHue { get; set; } = 210;
+    public float TextShade { get; set; } = 0.5f;
+    /// <summary>How opaque the Dock's text is (0.2 to 1).</summary>
+    public float TextOpacity { get; set; } = 1;
     public bool Labels { get; set; } = true;
     public bool SystemIcons { get; set; } = true;
     /// <summary>Taskbar-pinned apps (exe paths) removed from the Dock; they still show while running.</summary>
