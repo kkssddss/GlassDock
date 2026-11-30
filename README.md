@@ -60,19 +60,22 @@ Rendered offscreen with built-in Windows apps and plain names (no personal data)
   - Drag them to reorder them, or drag one onto the Dock to keep it there.
 - **Desktop folders**: the desktop's files, sorted by type into a few folders. They live
   in the Dock, or on the desktop like Fences. Rest the pointer on a folder and it opens
-  as a tree.
+  as a tree, closing again once the pointer leaves; click it to keep it open.
+  - Drag a file or folder out of the tree onto the desktop, a folder or an app, as from Explorer.
+  - Drag the folders along the Dock to reorder them.
 - **Placement**: drag the Dock anywhere and set its width and height.
 - **Dock controls icon**: a small panel with the style, icon size, magnification and height,
   and a link to the rest of the Dock's settings.
-- **Icon and text colors follow what's behind the Dock.**
+- **Icon and text colors follow what's behind the Dock.** Or pick the text's color: see-through,
+  a few fixed colors or your own, and how opaque it is.
 - **Styles**:
   - **Plain**: just the icons.
   - **Glass**: a clear liquid glass slab.
   - **Line**: no slab, just a thin line under the icons.
   - **Ice**: snow under the icons. Penguins and yetis can walk, slide and roll across it.
-  - **Soft**: Neumorphism. A light grey slab with each icon on a button raised softly out of it;
-    the panels and the Settings window turn soft too. Its tone, whiteness, see-through, depth and
-    roundness can be set.
+  - **Soft**: Neumorphism. A pale blue-white slab (or light grey, or dark) with the apps in one
+    long bar raised softly out of it (or each on a button of its own); the panels and the Settings
+    window turn soft too. Its tone, whiteness, see-through, depth and roundness can be set.
   - **Aquarium**: a fish tank behind the Dock, with adjustable height.
 
 ### Top right
