@@ -38,6 +38,14 @@ Rendered offscreen with built-in Windows apps and plain names (no personal data)
 |---|---|
 | ![Settings](docs/images/settings.webp) | ![The aquarium style](docs/images/aquarium.webp) |
 
+The soft style (Neumorphism): the apps in one long bar, and the panels and Settings soft too.
+
+![The Dock in its soft style](docs/images/soft.webp)
+
+| Control Center, soft | Settings, soft |
+|---|---|
+| ![Control Center in the soft style](docs/images/soft-cc.webp) | ![Settings in the soft style](docs/images/soft-settings.webp) |
+
 ## Features
 
 ### The Dock
