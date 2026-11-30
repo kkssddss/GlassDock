@@ -45,6 +45,28 @@ public static unsafe class ShellRenderTest
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern nint GetDesktopWindow();
 
+    /// <summary>Files and folders every Windows 11 PC has, for the desktop's folders in demo mode (those that are there).</summary>
+    static List<DesktopItem> DemoDesktop()
+    {
+        string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows), sys = Path.Combine(win, "System32");
+        var items = new List<DesktopItem>();
+        void File(string path, string name) { if (System.IO.File.Exists(path)) items.Add(new DesktopItem(path, name, false)); }
+        void Folder(string path) { if (Directory.Exists(path)) items.Add(new DesktopItem(path, Path.GetFileName(path), true)); }
+        File(Path.Combine(sys, "notepad.exe"), "Notepad");
+        File(Path.Combine(sys, "calc.exe"), "Calculator");
+        File(Path.Combine(win, "explorer.exe"), "File Explorer");
+        File(Path.Combine(sys, "cmd.exe"), "Command Prompt");
+        File(Path.Combine(sys, "taskmgr.exe"), "Task Manager");
+        Folder(Path.Combine(win, "Web"));
+        Folder(Path.Combine(win, "Media"));
+        Folder(Path.Combine(win, "Cursors"));
+        File(Path.Combine(sys, "license.rtf"), "License.rtf");
+        foreach (var n in new[] { 28, 29, 30, 31 }) File(Path.Combine(win, "Web", "Wallpaper", "ThemeC", $"img{n}.jpg"), $"img{n}.jpg");
+        File(Path.Combine(win, "Media", "Alarm01.wav"), "Alarm01.wav");
+        File(Path.Combine(win, "Media", "Windows Notify.wav"), "Windows Notify.wav");
+        return items;
+    }
+
     /// <summary>Apps every Windows 11 PC has, by their English names, for the Launchpad in demo mode.</summary>
     static List<CatalogApp> DemoCatalog() =>
     [
@@ -119,6 +141,7 @@ public static unsafe class ShellRenderTest
                 panel = panel![..^":demo".Length];
                 store.Config.Dock = new DockSettings();
                 store.Config.DockExtras = [];
+                store.Config.Desktop = new DesktopSettings();   // the folders' own names, in English
             }
             // ":soft" (before ":demo"): any picture in the soft style, panels and all; ":clear" also see-through,
             // ":digital" with the time in numbers; ":buttons" the soft style's apps on a button each, not in a bar;
@@ -168,7 +191,8 @@ public static unsafe class ShellRenderTest
             ctx.ActiveTitle = ctx.Apps.FirstOrDefault(a => a.Active)?.Name ?? Strings.Desktop;
             ctx.Cursor = new Vector2(w * 0.3f, -200);
 
-            ctx.DesktopGroups.LoadNow(store.Config.Desktop.Groups);
+            if (demo) ctx.DesktopGroups.LoadItems(DemoDesktop(), store.Config.Desktop.Groups);   // not the user's own files
+            else ctx.DesktopGroups.LoadNow(store.Config.Desktop.Groups);
             if (panel == "dock-launch")
             {
                 // A one-click launcher of the first two taskbar apps, in memory only.

@@ -99,6 +99,7 @@ public sealed class DesktopGroups : IDisposable
     Task<List<DesktopItem>>? reading;
     List<DesktopItem> all = [];
     List<DesktopGroup>? defs;
+    bool fixedItems;   // set by LoadItems: the desktop itself isn't read any more
 
     /// <summary>The non-empty groups, in the settings' order.</summary>
     public List<(string Name, List<DesktopItem> Items)> Groups { get; private set; } = [];
@@ -108,7 +109,7 @@ public sealed class DesktopGroups : IDisposable
     /// <summary>Call every frame: starts a read when the desktop changed and takes in a finished one.</summary>
     public void Tick(List<DesktopGroup> groups)
     {
-        if (files.TakeChanged() && reading is null) reading = Task.Run(DesktopFiles.ReadDesktop);
+        if (files.TakeChanged() && reading is null && !fixedItems) reading = Task.Run(DesktopFiles.ReadDesktop);
         if (reading is { IsCompleted: true })
         {
             if (reading.Status == TaskStatus.RanToCompletion) { all = reading.Result; Sort(groups); }
@@ -121,6 +122,15 @@ public sealed class DesktopGroups : IDisposable
     public void LoadNow(List<DesktopGroup> groups)
     {
         all = DesktopFiles.ReadDesktop();
+        files.TakeChanged();
+        Sort(groups);
+    }
+
+    /// <summary>For pictures to show other people: these files instead of the desktop's (which isn't read any more).</summary>
+    public void LoadItems(List<DesktopItem> items, List<DesktopGroup> groups)
+    {
+        fixedItems = true;
+        all = items;
         files.TakeChanged();
         Sort(groups);
     }
