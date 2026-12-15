@@ -303,6 +303,28 @@ public sealed class Canvas : IDisposable
     public void Image(ID2D1Bitmap1 bitmap, float x, float y, float width, float height, float opacity = 1) =>
         Context.DrawBitmap(bitmap, new RawRectF(x, y, x + width, y + height), opacity * Opacity, InterpolationMode.HighQualityCubic, null, null);
 
+    /// <summary>Part of a ready-made picture, pixel for pixel, its own corner at (<paramref name="x"/>, <paramref name="y"/>) (between pixels it is smoothed).</summary>
+    public void Blit(ID2D1Bitmap1 bitmap, RawRectF part, float x, float y, float opacity = 1)
+    {
+        if (part.Right - part.Left < 0.5f || part.Bottom - part.Top < 0.5f || opacity * Opacity < 0.004f) return;
+        Context.DrawBitmap(bitmap, new RawRectF(x + part.Left, y + part.Top, x + part.Right, y + part.Bottom), opacity * Opacity, InterpolationMode.Linear, part, null);
+    }
+
+    public void FillRect(float x, float y, float width, float height, Color4 color) =>
+        Context.FillRectangle(new RawRectF(x, y, x + width, y + height), Brush(Adapt(color, fill: true)));
+
+    /// <summary>
+    /// A copy of <paramref name="source"/> at <paramref name="width"/> x <paramref name="height"/> pixels, made once with the
+    /// high-quality filter: drawing that copy about its own size, turned, each frame is cheap, where scaling a 256-pixel
+    /// icon down with the high-quality filter every frame is not. Between frames only (see <see cref="DrawInto"/>).
+    /// </summary>
+    public ID2D1Bitmap1 SmallCopy(ID2D1Bitmap1 source, int width, int height)
+    {
+        var copy = CreateTargetBitmap(width, height);
+        DrawInto(copy, Matrix3x2.Identity, () => Image(source, 0, 0, width, height));
+        return copy;
+    }
+
     // ----- shading, for things that should look solid (3D icons, the animals on the ice) -----
 
     static Color4 Mix(Color4 a, Color4 b, float t) => new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t, a.A + (b.A - a.A) * t);
@@ -372,16 +394,28 @@ public sealed class Canvas : IDisposable
     }
 
     /// <summary>A soft round shadow, e.g. under a Dock icon.</summary>
+    ID2D1RadialGradientBrush? softShadow;
+
+    /// <summary>
+    /// A soft round shadow fading out from its middle. One brush kept and moved for every shadow: the animals draw theirs
+    /// every frame the screen shows, and making a gradient and a brush each time was work for nothing.
+    /// </summary>
     public void SoftShadow(float cx, float cy, float rx, float ry, float opacity)
     {
-        using var stops = Context.CreateGradientStopCollection(
-        [
-            new GradientStop(0, new Color4(0, 0, 0, opacity * Opacity)),
-            new GradientStop(1, new Color4(0, 0, 0, 0)),
-        ]);
-        using var radial = Context.CreateRadialGradientBrush(
-            new RadialGradientBrushProperties(new Vector2(cx, cy), Vector2.Zero, rx, ry), stops);
-        Context.FillEllipse(new Ellipse(new Vector2(cx, cy), rx, ry), radial);
+        if (softShadow is null)
+        {
+            using var stops = Context.CreateGradientStopCollection(
+            [
+                new GradientStop(0, new Color4(0, 0, 0, 1)),
+                new GradientStop(1, new Color4(0, 0, 0, 0)),
+            ]);
+            softShadow = Context.CreateRadialGradientBrush(new RadialGradientBrushProperties(Vector2.Zero, Vector2.Zero, 1, 1), stops);
+        }
+        softShadow.Center = new Vector2(cx, cy);
+        softShadow.RadiusX = rx;
+        softShadow.RadiusY = ry;
+        softShadow.Opacity = opacity * Opacity;
+        Context.FillEllipse(new Ellipse(new Vector2(cx, cy), rx, ry), softShadow);
     }
 
     public void Dispose()
@@ -389,6 +423,7 @@ public sealed class Canvas : IDisposable
         foreach (var f in formats.Values) f.Dispose();
         foreach (var b in balls.Values) b.Dispose();
         roundStroke.Dispose();
+        softShadow?.Dispose();
         brush.Dispose();
         dwrite.Dispose();
         Context.Dispose();

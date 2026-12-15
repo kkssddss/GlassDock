@@ -10,8 +10,9 @@ using Vortice.Mathematics;
 namespace GlassDock.Shell.Parts;
 
 /// <summary>
-/// Opens from the clock: the weather (this place plus added cities) and the world clock (this PC's
-/// time zone first). Cities are added right here: click +, type, Enter; right-click one to remove it.
+/// Opens from the clock: today's date over this month's calendar, the weather (this place plus added
+/// cities) and the world clock (this PC's time zone first). Cities are added right here: click +,
+/// type, Enter; right-click one to remove it.
 /// </summary>
 public sealed class ClockPanel : PanelPart
 {
@@ -27,10 +28,36 @@ public sealed class ClockPanel : PanelPart
     public ClockPanel(ShellContext ctx) : base(ctx) { }
 
     // Drops from the status block at the top right.
-    protected override Box Content => TopBar.PanelSpot(Ctx, 300 * S, 280 * S);
+    protected override Box Content => TopBar.PanelSpot(Ctx, 300 * S, CalendarH + (12 + 134 + 12 + 134) * S);
     protected override bool FromBottom => TopBar.OpensUp(Ctx);   // opens upward from the time in the Dock (or low on the screen)
-    Box WeatherTile => new(Content.X, Content.Y, Content.W, 134 * S);
-    Box ClockTile => new(Content.X, Content.Y + 146 * S, Content.W, 134 * S);
+    Box CalendarTile => new(Content.X, Content.Y, Content.W, CalendarH);
+    Box WeatherTile => new(Content.X, CalendarTile.Bottom + 12 * S, Content.W, 134 * S);
+    Box ClockTile => new(Content.X, WeatherTile.Bottom + 12 * S, Content.W, 134 * S);
+
+    // ---------- the calendar: the date in words, then the month, today ringed ----------
+    const float DateRow = 42, HeadRow = 20, DayRow = 21, CalendarEnd = 10;
+    float CalendarH => (DateRow + HeadRow + Weeks * DayRow + CalendarEnd) * S;
+    DateTime Today => Ctx.Now.Date;
+    DateTime MonthStart => new(Today.Year, Today.Month, 1);
+    /// <summary>Empty cells before the 1st: the week starts on the day Windows is set to start it on.</summary>
+    int Lead => ((int)MonthStart.DayOfWeek - (int)firstDay + 7) % 7;
+    int Weeks => (Lead + DateTime.DaysInMonth(Today.Year, Today.Month) + 6) / 7;
+    DayOfWeek firstDay = FirstDayOfWeek();
+
+    /// <summary>
+    /// The user's first day of the week (Monday in China, Sunday in the US, or what they chose). GlassDock
+    /// runs without culture data, where every week would start on Sunday, so Windows is asked.
+    /// </summary>
+    static DayOfWeek FirstDayOfWeek()
+    {
+        var buffer = new char[4];
+        // LOCALE_IFIRSTDAYOFWEEK: "0" is Monday ... "6" Sunday
+        if (GetLocaleInfoEx(null, 0x100C, buffer, buffer.Length) > 1 && buffer[0] is >= '0' and <= '6') return (DayOfWeek)((buffer[0] - '0' + 1) % 7);
+        return DayOfWeek.Monday;
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int GetLocaleInfoEx(string? locale, uint type, char[] data, int size);
 
     static Box PlusBox(Box tile, float s) => new(tile.Right - 34 * s, tile.Y + 7 * s, 24 * s, 24 * s);
     Box WeatherPrevBox => new(WeatherTile.Right - 86 * S, WeatherTile.Y + 7 * S, 24 * S, 24 * S);
@@ -40,6 +67,7 @@ public sealed class ClockPanel : PanelPart
     protected override void OnOpened()
     {
         editing = Edit.None;
+        firstDay = FirstDayOfWeek();   // the user may have changed it since
         Ctx.Weather.Tick();
     }
 
@@ -47,15 +75,49 @@ public sealed class ClockPanel : PanelPart
     public override void CollectGlass(List<GlassShape> shapes)
     {
         var style = GlassStyle.Panel(S);
-        foreach (var tile in new[] { WeatherTile, ClockTile })
+        foreach (var tile in new[] { CalendarTile, WeatherTile, ClockTile })
             AddTile(shapes, tile, style, 26 * S);
     }
 
     protected override void DrawContent(Canvas c)
     {
         float pad = 14 * S;
+        DrawCalendar(c, pad);
         DrawWeather(c, pad);
         DrawWorldClock(c, pad);
+    }
+
+    void DrawCalendar(Canvas c, float pad)
+    {
+        var t = CalendarTile;
+        var today = Today;
+        c.Text(Strings.LongDate(today), t.X + pad, t.Y + 9 * S, t.W - 2 * pad - 50 * S, 26 * S, 15 * S, Ink.Primary, FontWeight.SemiBold);
+        c.Text(today.Year.ToString(), t.X, t.Y + 12 * S, t.W - pad, 20 * S, 12 * S, Ink.Secondary, align: TextAlignment.Trailing);
+        float cw = (t.W - 2 * pad) / 7, y = t.Y + DateRow * S;
+        for (int i = 0; i < 7; i++)
+        {
+            var day = (DayOfWeek)(((int)firstDay + i) % 7);
+            c.Text(Strings.WeekdayLetter(day), t.X + pad + i * cw, y, cw, HeadRow * S, 10.5f * S, Ink.Secondary, FontWeight.SemiBold, TextAlignment.Center);
+        }
+        y += HeadRow * S;
+        int lead = Lead, days = DateTime.DaysInMonth(today.Year, today.Month);
+        for (int d = 1; d <= days; d++)
+        {
+            int cell = lead + d - 1;
+            float x = t.X + pad + cell % 7 * cw, top = y + cell / 7 * DayRow * S;
+            var date = MonthStart.AddDays(d - 1);
+            bool weekend = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            if (date == today)
+            {
+                // a red disc with white figures, whatever the glass behind (dark ink would vanish on red)
+                c.FillCircle(x + cw / 2, top + DayRow * S / 2, 10.5f * S, Ink.Red);
+                bool dark = c.DarkInk;
+                c.DarkInk = false;
+                c.Text(d.ToString(), x, top, cw, DayRow * S, 12 * S, Ink.Primary, FontWeight.SemiBold, TextAlignment.Center, shadow: false);
+                c.DarkInk = dark;
+            }
+            else c.Text(d.ToString(), x, top, cw, DayRow * S, 12 * S, weekend ? Ink.Secondary : Ink.Primary, align: TextAlignment.Center);
+        }
     }
 
     void Header(Canvas c, Box t, string text, float pad, float rightReserve = 0)

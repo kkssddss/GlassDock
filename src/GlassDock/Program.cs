@@ -13,6 +13,8 @@ static class Program
         // Helper modes first: none of them shows any UI.
         if (args.Length == 2 && args[0].StartsWith("--guard", StringComparison.Ordinal))
             return TaskbarHider.RunGuard(args[0], args[1]);
+        if (args.Length > 0 && args[0] == WindowsMenu.Argument)
+            return WindowsMenu.Run(args);
         if (args.Length == 3 && args[0] == "--render-test")
             return Diagnostics.RenderTest.Run(args[1], args[2]);
         if (args.Length >= 2 && args[0] == "--render-shell")
@@ -43,6 +45,12 @@ static class Program
             File.WriteAllLines(args[1], lines);
             return 0;
         }
+        if (args.Length == 2 && args[0] == "--language-test")
+        {
+            // Only the question of the first start; what was answered goes in the file.
+            File.WriteAllText(args[1], Shell.LanguagePrompt.Ask() ?? "not asked");
+            return 0;
+        }
         if (args.Length == 2 && args[0] == "--menu-test")
             return Diagnostics.MenuTest.Run(args[1]);
         if (args.Length == 2 && args[0] == "--battery-test")
@@ -50,6 +58,25 @@ static class Program
             var lines = new List<string> { SystemInfo.RazerBattery.Probe(), "read:" };
             lines.AddRange(SystemInfo.RazerBattery.Read().Select(d => $"  {d.Name}: {d.Percent}% charging {d.Charging}"));
             lines.AddRange(SystemInfo.Batteries.Bluetooth().Select(d => $"  bluetooth {d.Name}: {d.Percent?.ToString() ?? "no level"}"));
+            File.WriteAllLines(args[1], lines);
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "--usage-test")
+        {
+            // 15 samples a second apart: what the CPU / GPU panel lists, what counts as too much, and what a sample costs.
+            using var stats = new SystemInfo.SystemStats();
+            var lines = new List<string> { $"cpu: {stats.CpuName} | gpu: {stats.GpuName}" };
+            for (int i = 0; i < 15; i++)
+            {
+                Thread.Sleep(1000);
+                var watch = Stopwatch.StartNew();
+                stats.Sample();
+                var p = stats.Programs;
+                lines.Add($"{i + 1,2}: sample {watch.Elapsed.TotalMilliseconds:0.0} ms | cpu {stats.CpuPercent:0}% gpu {stats.GpuPercent:0}% {stats.GpuWatts:0} W"
+                    + $" | top cpu: {string.Join(", ", p.TopCpu.Take(3).Select(x => $"{x.Name} {x.Cpu:0.0}"))}"
+                    + $" | top gpu: {string.Join(", ", p.TopGpu.Take(3).Select(x => $"{x.Name} {x.Gpu:0.0}"))}"
+                    + $" | high: {string.Join(", ", p.High.Select(x => $"{x.Name} cpu {x.Cpu:0} gpu {x.Gpu:0}"))}");
+            }
             File.WriteAllLines(args[1], lines);
             return 0;
         }
@@ -129,8 +156,16 @@ static class Program
             try { TaskbarHider.Restore(); Apps.WindowOps.ShowAllHidden(); } catch (Exception) { }
         };
 
+        // The first start: which language, asked before the settings are made (the desktop's groups are named in it).
+        string? picked = ConfigStore.Exists ? null : Shell.LanguagePrompt.Ask();
+        if (picked is not null) Shell.Strings.Language = picked;
+
         var store = new ConfigStore();
-        try { store.Load(); }
+        try
+        {
+            store.Load();
+            if (picked is not null) { store.Config.Language = picked; store.Save(); }
+        }
         catch (Exception e) { Log.Write("config: " + e.Message); }
         Shell.Strings.Language = store.Config.Language;
         if (store.FirstRun) Welcome();
@@ -180,6 +215,9 @@ static class Program
     /// <summary>Whether the settings say to run as administrator (read before anything else starts).</summary>
     static bool RunsAsAdmin()
     {
+        // Loading makes the settings file when there is none: the start after this check was then never the first one,
+        // and the welcome note never came up.
+        if (!ConfigStore.Exists) return false;
         try
         {
             var peek = new ConfigStore();

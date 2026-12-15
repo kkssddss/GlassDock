@@ -21,8 +21,8 @@ namespace GlassDock.Shell;
 /// there while its files fly out to their places one after another; a row that goes
 /// (another folder opened, stepping back, closing) gathers back into its parent the same
 /// way, and rows that have to make room glide there. A file or folder in it can be dragged
-/// out, as from Explorer (see FileDrag). Used by FolderPopup and DesktopFolders, which
-/// decide when it opens and closes.
+/// out, as from Explorer (see FileDrag). Used by FolderPopup (the Dock's folders), which
+/// decides when it opens and closes.
 /// </summary>
 public sealed class FolderTree(ShellContext ctx)
 {
@@ -41,6 +41,9 @@ public sealed class FolderTree(ShellContext ctx)
         public List<int> Shown = [];                 // item indices; -1 = "n more…"
         public Level? Parent;                        // the row it hangs from (null: the folder or the crumb)
         public int ParentSlot = -1;
+        public float Head;                           // the name across the top (Titled), or 0
+        public string HeadText = "";
+        public float HeadW;                          // HeadText measured, so Layout doesn't measure every frame
         public Box Sheet => new(X.Value, Y.Value, Target.W, Target.H);
     }
 
@@ -51,6 +54,7 @@ public sealed class FolderTree(ShellContext ctx)
     float hoverTime;
     Spring crumbIn = new(0, 0.3f, 1f, 0.002f);
     string crumbText = "";
+    readonly FolderWatch watch = new();              // what is in the folders out, read again when it changes
     // a file or folder held down: dragged far enough, it's dragged out (see DragOut)
     (int level, int index) pressCell = (-1, -1);
     Vector2 pressAt;
@@ -60,6 +64,11 @@ public sealed class FolderTree(ShellContext ctx)
 
     /// <summary>Grows up from the anchor (from the Dock) instead of down (from the desktop).</summary>
     public bool Up { get; init; }
+    /// <summary>
+    /// The group's own row says which group it is across its top, with how many it holds. The Dock's folder
+    /// icons have no names under them, and the name over a hovered icon gives way to the tree as it opens.
+    /// </summary>
+    public bool Titled { get; init; }
     /// <summary>What the tree hangs from: a folder icon (and its name).</summary>
     public Box Anchor { get; set; }
     /// <summary>The open group's name, or null.</summary>
@@ -72,6 +81,8 @@ public sealed class FolderTree(ShellContext ctx)
     float SheetPad => 8 * S;
     float LinkH => 30 * S;
     float Margin => 16 * S;
+    float HeadH => 24 * S;
+    float HeadFont => 12 * S;
     float HoverChild => MathF.Min(0.45f, Math.Clamp(Set.HoverSeconds, 0.2f, 5));
     int MaxLevels => Math.Clamp(Set.Levels, 2, 6);
     int First => Math.Max(0, levels.Count - MaxLevels);
@@ -109,7 +120,7 @@ public sealed class FolderTree(ShellContext ctx)
             levels.RemoveRange(level + 1, levels.Count - level - 1);
         }
         levels[level].Open = index;
-        levels.Add(new Level(item.Name, item.Path, DesktopFiles.List(item.Path)));
+        levels.Add(new Level(item.Name, item.Path, DesktopFiles.List(item.Path, 300, Set.Groups)));
     }
 
     /// <summary>The crumb: the outermost row gathers back and the hidden one comes back out.</summary>
@@ -209,9 +220,15 @@ public sealed class FolderTree(ShellContext ctx)
             int count = Math.Max(1, l.Items.Count);
             int cols = Math.Min(count, maxCols);
             float near = ay + Away * LinkH;   // the sheet's edge nearest the parent
+            l.Head = Titled && l.Folder is null ? HeadH : 0;
+            if (l.Head > 0)
+            {
+                string head = $"{l.Title}  {l.Items.Count}";
+                if (head != l.HeadText) { l.HeadText = head; l.HeadW = ctx.Canvas.Measure(head, HeadFont, FontWeight.SemiBold) + 16 * S; }
+            }
             // Room for this row, keeping a line of cells for each row still further out.
             int further = rows.Count - 1 - k;
-            float room = MathF.Abs(limit - near) - 2 * SheetPad - further * (CellH + LinkH + 2 * SheetPad);
+            float room = MathF.Abs(limit - near) - 2 * SheetPad - l.Head - further * (CellH + LinkH + 2 * SheetPad);
             int fit = Math.Max(1, (int)(room / CellH));
             int lines = Math.Min(Math.Min((count + cols - 1) / cols, k == rows.Count - 1 ? 3 : 2), fit);
             int capacity = cols * lines;
@@ -223,7 +240,7 @@ public sealed class FolderTree(ShellContext ctx)
                 if (l.Open >= capacity - 1 && capacity >= 2) l.Shown[^1] = l.Open;   // the open folder stays in sight
                 l.Shown.Add(-1);
             }
-            float w = cols * CellW + 2 * SheetPad, h = lines * CellH + 2 * SheetPad;
+            float w = MathF.Max(cols * CellW, l.Head > 0 ? l.HeadW : 0) + 2 * SheetPad, h = lines * CellH + 2 * SheetPad + l.Head;
             float x = Math.Clamp(ax - w / 2, Margin, ctx.Width - w - Margin);
             l.Target = new Box(x, Up ? near - h : near, w, h);
             if (!l.Placed) { l.X.Snap(l.Target.X); l.Y.Snap(l.Target.Y); l.Placed = true; }
@@ -238,11 +255,13 @@ public sealed class FolderTree(ShellContext ctx)
         }
     }
 
+    /// <summary>Cell <paramref name="slot"/>: lines from the parent's side, centered when a long name made the sheet wider, under the name.</summary>
     Box CellAt(Level l, int slot, Box sheet)
     {
         int line = slot / l.Columns;
-        float x = sheet.X + SheetPad + (slot % l.Columns) * CellW;
-        float y = Up ? sheet.Bottom - SheetPad - (line + 1) * CellH : sheet.Y + SheetPad + line * CellH;
+        float spare = MathF.Max(0, sheet.W - 2 * SheetPad - l.Columns * CellW) / 2;
+        float x = sheet.X + SheetPad + spare + (slot % l.Columns) * CellW;
+        float y = Up ? sheet.Bottom - SheetPad - (line + 1) * CellH : sheet.Y + SheetPad + l.Head + line * CellH;
         return new Box(x, y, CellW, CellH);
     }
 
@@ -329,12 +348,12 @@ public sealed class FolderTree(ShellContext ctx)
             var g = Grown(l);
             if (g.W < 4 || g.H < 4) continue;
             shapes.Add(GlassShape.Create(g.X, g.Y, g.W, g.H, MathF.Min(16 * S, MathF.Min(g.W, g.H) / 2),
-                GlassStyle.Panel(S) with { ShadowOpacity = 0.12f, ShadowSize = 10 * S, Opacity = Math.Clamp(l.Appear.Value * 1.6f, 0, 1) }));
+                GlassStyle.Panel(S).Unshadowed with { Opacity = Math.Clamp(l.Appear.Value * 1.6f, 0, 1) }));   // regions: the sheets and 6 px
         }
         if (crumbIn.Value > 0.01f)
         {
             var c = Crumb;
-            shapes.Add(GlassShape.Create(c.X, c.Y, c.W, c.H, c.H / 2, GlassStyle.Panel(S) with { ShadowOpacity = 0.1f, ShadowSize = 8 * S, Opacity = Math.Clamp(crumbIn.Value, 0, 1) }));
+            shapes.Add(GlassShape.Create(c.X, c.Y, c.W, c.H, c.H / 2, GlassStyle.Panel(S).Unshadowed with { Opacity = Math.Clamp(crumbIn.Value, 0, 1) }));
         }
     }
 
@@ -375,7 +394,20 @@ public sealed class FolderTree(ShellContext ctx)
         c.DarkInk = false;
     }
 
-    static void Progress(Canvas c, float x, float y, float w, float t, float s)
+    /// <summary>A folder's picture: what's inside in miniature, three by three, like an iOS folder.</summary>
+    public static void Folder(Canvas c, ShellContext ctx, Box t, List<DesktopItem> items)
+    {
+        float pad = t.W * 0.15f, gap = t.W * 0.05f, cell = (t.W - 2 * pad - 2 * gap) / 3;
+        for (int k = 0; k < Math.Min(9, items.Count); k++)
+        {
+            float x = t.X + pad + (k % 3) * (cell + gap), y = t.Y + pad + (k / 3) * (cell + gap);
+            if (ctx.Icons.Get(items[k].Path, 96) is { } bitmap) c.Image(bitmap, x, y, cell, cell);
+            else c.FillRoundRect(x, y, cell, cell, cell * 0.25f, Ink.Fill);
+        }
+    }
+
+    /// <summary>Resting on a folder: a thin bar fills up until it opens.</summary>
+    public static void Progress(Canvas c, float x, float y, float w, float t, float s)
     {
         c.FillRoundRect(x, y, w, 3 * s, 1.5f * s, new Color4(1, 1, 1, 0.25f));
         c.FillRoundRect(x, y, MathF.Max(3 * s, w * Math.Clamp(t, 0, 1)), 3 * s, 1.5f * s, Ink.Blue);
@@ -426,9 +458,14 @@ public sealed class FolderTree(ShellContext ctx)
             c.Text(it.Name, cell.X + 4 * S, cell.Y + 52 * S, cell.W - 8 * S, 22 * S, 11.5f * S, hovered || isOpen ? Ink.Primary : Ink.Secondary, align: TextAlignment.Center);
         }
         c.Context.Transform = saved;
+        if (l.Head > 0)
+        {
+            c.Opacity = a * Math.Clamp((a - 0.55f) / 0.45f, 0, 1);   // once the sheet has spread to it
+            c.Text(l.HeadText, sheet.X + SheetPad, sheet.Y + SheetPad, sheet.W - 2 * SheetPad, l.Head, HeadFont, Ink.Secondary, FontWeight.SemiBold, TextAlignment.Center);
+        }
         c.Opacity = a;
         if (l.Items.Count == 0)
-            c.Text(Strings.DesktopEmpty, sheet.X, sheet.Y, sheet.W, sheet.H, 12 * S, Ink.Secondary, align: TextAlignment.Center);
+            c.Text(Strings.DesktopEmpty, sheet.X, sheet.Y + l.Head, sheet.W, sheet.H - l.Head, 12 * S, Ink.Secondary, align: TextAlignment.Center);
         c.DarkInk = false;
         c.Moving = false;
         c.Opacity = 1;
@@ -440,7 +477,18 @@ public sealed class FolderTree(ShellContext ctx)
     public bool Tick(float dt)
     {
         bool moving = false;
-        if (IsOpen && CellItem(hoverCell) is { IsFolder: true } && levels[hoverCell.level].Open != levels[hoverCell.level].Shown[hoverCell.index])
+        if (watch.Tick(dt, levels.Where(l => l.Folder is not null).Select(l => l.Folder!), Set.Groups) is { } fresh)
+            for (int k = 0; k < levels.Count; k++)
+            {
+                var l = levels[k];
+                if (l.Folder is null || !fresh.TryGetValue(l.Folder, out var items) || items.SequenceEqual(l.Items)) continue;
+                string? open = l.Open >= 0 && l.Open < l.Items.Count ? l.Items[l.Open].Path : null;
+                l.Items = items;
+                l.Open = open is null ? -1 : items.FindIndex(i => i.Path == open);
+                if (l.Open < 0 && levels.Count > k + 1) { Leave(levels.Skip(k + 1)); levels.RemoveRange(k + 1, levels.Count - k - 1); }
+                moving = true;
+            }
+        if (IsOpen && !RenameBox.IsOpen && CellItem(hoverCell) is { IsFolder: true } && levels[hoverCell.level].Open != levels[hoverCell.level].Shown[hoverCell.index])
         {
             hoverTime += dt;
             if (hoverTime >= HoverChild) { OpenFolder(hoverCell.level, levels[hoverCell.level].Shown[hoverCell.index]); hoverTime = 0; }
@@ -543,8 +591,15 @@ public sealed class FolderTree(ShellContext ctx)
     /// <summary>Right-click on a file or folder in the tree: its menu. False when it wasn't on one.</summary>
     public bool RightClick(Vector2 p)
     {
-        if (CellItem(CellUnder(p)) is not { } it) return false;
-        ctx.ShowAppMenu([(it.IsFolder ? Strings.OpenInExplorer : Strings.Open, () => AppLauncher.Open(it.Path)), (Strings.ShowInExplorer, () => AppLauncher.ShowInExplorer(it.Path))]);
+        var under = CellUnder(p);
+        if (CellItem(under) is not { } it) return false;
+        void Rename()
+        {
+            if (CellItem(under) != it) return;   // something else is there by now
+            var cell = Cell(levels[under.level], under.index);
+            FileMenu.Rename(ctx, it, new Box(cell.X, cell.Bottom - 24 * S, cell.W, 22 * S), watch.Now);
+        }
+        ctx.ShowAppMenu([.. FileMenu.Of(ctx, it, () => AppLauncher.Open(it.Path), Rename, watch.Now), .. FileMenu.End(ctx, it)]);
         return true;
     }
 }

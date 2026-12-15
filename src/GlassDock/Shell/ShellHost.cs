@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Numerics;
 using GlassDock.Apps;
 using GlassDock.Core;
+using GlassDock.Diagnostics;
 using GlassDock.Graphics;
 using GlassDock.Native;
 using GlassDock.Shell.Parts;
@@ -42,8 +43,7 @@ public sealed unsafe class ShellHost : IDisposable
     readonly IceScene animals;
     /// <summary>The message the shell hook's events come in as (see <see cref="Dock.Alert"/>).</summary>
     uint shellHook;
-    readonly Tank tank;
-    readonly DesktopFolders desktopFolders;
+    readonly EdgeFolders edgeFolders;
     readonly FolderPopup folderPopup;
     readonly Launchpad launchpad;
     readonly TaskOverview overview;
@@ -135,9 +135,7 @@ public sealed unsafe class ShellHost : IDisposable
         dockQuick = new DockQuick(ctx, dock);
         trayPopup = new TrayPopup(ctx, dock);
         animals = new IceScene(ctx, dock);
-        tank = new Tank(ctx, dock);
-        ctx.SceneLight = tank.LightAt;   // the Dock's text turns dark over a light sea
-        desktopFolders = new DesktopFolders(ctx);
+        edgeFolders = new EdgeFolders(ctx);
         folderPopup = new FolderPopup(ctx);
         dock.Folders = folderPopup;
         launchpad = new Launchpad(ctx);
@@ -150,7 +148,7 @@ public sealed unsafe class ShellHost : IDisposable
         // The host closes the menu (giving the keyboard back to the window it came from), then acts.
         menu.Chosen = action => { CloseMenu(giveBackFocus: true); action?.Invoke(); };
         ctx.OpenSettings = settings.Open;
-        ctx.CheckSwitched = h => { if (!WindowOps.SelfElevated) switchCheck = (h, clock.Elapsed.TotalSeconds + 0.6); };
+        ctx.CheckSwitched = h => { if (!WindowOps.SelfElevated) switchCheck = (h, clock.Elapsed.TotalSeconds + 1.5); };   // a full-screen game can take a second to come back
         ctx.OpenDockSettings = () => { settings.ShowSection(SettingsWindow.Page.Dock); settings.Open(); };
         ctx.Quit = () => running = false;
         ctx.Restart = () =>
@@ -170,16 +168,17 @@ public sealed unsafe class ShellHost : IDisposable
         GlassWindow.Handler = OnMessage;
         var origin = (monitorRect.Left, monitorRect.Top);
         // Bottom to top: this list is also the z-order (see the restack in Run).
-        foreach (ShellPart part in new ShellPart[] { desktopFolders, launchpad, overview, bar, island, tank, dock, animals, preview, clockPanel, controlCenter, systemPanel, trayPopup, dockQuick, folderPopup, settings, menu })
+        foreach (ShellPart part in new ShellPart[] { edgeFolders, launchpad, overview, bar, island, dock, animals, preview, clockPanel, controlCenter, systemPanel, trayPopup, dockQuick, folderPopup, settings, menu })
             windows.Add(new GlassWindow(gpu, part, origin));
         barWindow = windows.First(w => w.Part == bar);
         dockWindow = windows.First(w => w.Part == dock);
-        DragAcceptFiles(dockWindow.Hwnd, true);   // files, folders and programs dropped on the Dock go in its tray
+        AcceptDrops(dockWindow.Hwnd);   // files, folders and programs dropped on the Dock go in its tray
         // Programs asking for attention (a new message: the taskbar button would flash orange) light up their Dock icons.
         shellHook = Win32.RegisterWindowMessageW("SHELLHOOK");
         if (!Win32.RegisterShellHookWindow(dockWindow.Hwnd)) Core.Log.Write("shell hook: not registered");
         menuWindow = windows.First(w => w.Part == menu);
-        desktopWindow = windows.First(w => w.Part == desktopFolders);
+        desktopWindow = windows.First(w => w.Part == edgeFolders);
+        AcceptDrops(desktopWindow.Hwnd);   // files dropped on a tab go in that folder of the user's own (on the +, a new one)
         screenshots.Pressed += () =>
         {
             double t = clock.Elapsed.TotalSeconds;
@@ -221,6 +220,7 @@ public sealed unsafe class ShellHost : IDisposable
         SoftUI.Use(c.Dock);
         ctx.S = ScaleFor(c);
         dock.Refresh();
+        dock.Peek();   // a hiding Dock comes up for a moment, so a change can be seen
         if (full)
         {
             // The slow parts wait until a slider is let go.
@@ -257,9 +257,21 @@ public sealed unsafe class ShellHost : IDisposable
         double last = 0, lastCursorRender = 0, nextBrightness = 0, nextPrivacy = 0, nextConfig = 0, nextApps = 0, nextStats = 0, nextEnforce = 0, nextFullscreen = 0, lastFreshRender = -1;   // -1: the first capture comes at once
         int weatherVersion = -1, minute = -1;
         Win32.GetCursorPos(out var lastCursor);
+        // Frames on time beside a game: this thread a step above normal (it sleeps between frames, and takes a couple of
+        // milliseconds of one while something moves, so it wakes on time when the cores are busy), and with administrator
+        // rights GlassDock's few drawing commands ahead of a normal program's on the graphics card (a game's queued frames
+        // otherwise hold them up past the screen's refresh). Both are what screen recorders do to stay smooth over games.
+        Win32.SetThreadPriority(Win32.GetCurrentThread(), Win32.THREAD_PRIORITY_ABOVE_NORMAL);
+        if (WindowOps.SelfElevated)
+        {
+            int status = Win32.D3DKMTSetProcessSchedulingPriorityClass(Win32.GetCurrentProcess(), 3);
+            Log.Write(status == 0 ? "graphics card: GlassDock's drawing above normal" : $"graphics card: priority not raised (0x{status:X8})");
+        }
 
         while (running)
         {
+            CpuBook.Loop(clock.Elapsed.TotalSeconds);   // what the CPU went on, in the log every ten minutes
+            CpuBook.Enter("messages");
             Win32.MSG msg;
             while (Win32.PeekMessageW(&msg, 0, 0, 0, Win32.PM_REMOVE))
             {
@@ -270,14 +282,20 @@ public sealed unsafe class ShellHost : IDisposable
             if (!running) break;
 
             double now = clock.Elapsed.TotalSeconds;
+            CpuBook.Enter("chores");
             if (trayCheck is { } check && now >= check.At) { trayCheck = null; trayPopup.CheckRightClick(check.Entry); }
             if (switchCheck is { } sw && now >= sw.At) { switchCheck = null; CheckSwitch(sw.Hwnd); }
             float dt = (float)Math.Clamp(now - last, 0, 0.05);
             last = now;
+            // While the Dock falls or comes back (2.5 s at most) the chores that can wait do: the copy of the screen behind
+            // the glass and the brightness read back from the graphics card (which waits for the card to finish everything
+            // queued, a game's frames too), the taskbar and full-screen checks, a new list of apps. Each could cost a frame.
+            bool dockMoving = dock.HidingMoves;
 
             ctx.Now = DateTime.Now;
             if (ctx.Now.Minute != minute) { minute = ctx.Now.Minute; bar.Dirty = clockPanel.Dirty = dock.Dirty = true; }
-            ctx.DesktopGroups.Tick(ctx.Config.Desktop.Groups);
+            ctx.DesktopGroups.Tick(ctx.Config.Desktop);
+            while (ctx.OnUi.TryDequeue(out var left)) left();
             while (notices.TryDequeue(out var notice)) island.ShowNotice(notice);
             WatchVolume();
             if (now >= nextPrivacy) { nextPrivacy = now + 2; _ = Task.Run(WatchPrivacy); }
@@ -294,7 +312,7 @@ public sealed unsafe class ShellHost : IDisposable
             }
 
             if (appsTask is null && now >= nextApps) { nextApps = now + 1; appsTask = Sta.Run(TaskbarApps.Read); }
-            if (appsTask is { IsCompleted: true })
+            if (appsTask is { IsCompleted: true } && !dockMoving)
             {
                 if (appsTask.Status == TaskStatus.RanToCompletion) ApplyApps(appsTask.Result);
                 appsTask = null;
@@ -324,7 +342,7 @@ public sealed unsafe class ShellHost : IDisposable
                 if (batteryTask.Status == TaskStatus.RanToCompletion) ApplyBatteries(batteryTask.Result.Item1, batteryTask.Result.Item2);
                 batteryTask = null;
             }
-            if (now >= nextEnforce)
+            if (now >= nextEnforce && !dockMoving)
             {
                 nextEnforce = now + 0.5;
                 if (taskbarHidden) TaskbarHider.Enforce();
@@ -332,7 +350,7 @@ public sealed unsafe class ShellHost : IDisposable
                 // The desktop folders stay right above the desktop (Show desktop, Explorer restarting can move it).
                 if (desktopWindow.Shown && !DesktopLayer.InPlace(desktopWindow.Hwnd)) desktopWindow.Raise();
             }
-            if (now >= nextFullscreen) { nextFullscreen = now + 0.5; UpdateFullscreen(); }
+            if (now >= nextFullscreen && !dockMoving) { nextFullscreen = now + 0.5; UpdateFullscreen(); }
 
             ctx.Weather.Tick();
             if (ctx.Weather.Version != weatherVersion)
@@ -340,7 +358,9 @@ public sealed unsafe class ShellHost : IDisposable
                 weatherVersion = ctx.Weather.Version;
                 clockPanel.Dirty = true;
             }
-            if (icons.Pump()) foreach (var w in windows) w.Part.Dirty = true;
+            // Only what waits for an icon that came in is drawn again (a folder opening with thirty new icons used to
+            // have every window drawn again for each of them).
+            if (icons.Pump()) foreach (var w in windows) if (icons.Waited?.Contains(w.Part) ?? true) w.Part.Dirty = true;
 
             Win32.GetCursorPos(out var cursor);
             // The light follows the mouse; re-aim it at most 60 times a second (see Relight).
@@ -361,8 +381,9 @@ public sealed unsafe class ShellHost : IDisposable
             // What's behind the glass is copied and blurred at most 20 times a second: an animated
             // wallpaper would otherwise have it done at the screen's full rate (144 times on some),
             // and through the blur nobody sees the difference.
+            CpuBook.Enter("copy behind glass");
             bool fresh = false;
-            if (!hiddenForFullscreen && capturing && now - lastFreshRender >= 1 / 20.0 && capture.TryCopy(desktop, monitorRect.Left, monitorRect.Top, 0))
+            if (!dockMoving && !hiddenForFullscreen && capturing && now - lastFreshRender >= 1 / 20.0 && capture.TryCopy(desktop, monitorRect.Left, monitorRect.Top, 0))
             {
                 fresh = true;
                 lastFreshRender = now;
@@ -371,12 +392,17 @@ public sealed unsafe class ShellHost : IDisposable
                 if (now >= nextBrightness) { nextBrightness = now + 0.25; ctx.Backdrop.Update(blur.ReadDeep(), width, height); }
             }
             bool freshRender = fresh;
+            CpuBook.Enter("chores");
 
-            bool rendered = false, restack = false;
+            bool rendered = false, restack = false, dockDrawn = false, animalsDrawn = false, animalsShown = false, edgeDrawn = false;
             GlassWindow.HoldZOrder = TrayHost.OtherMenuOpen() || TrayHost.MenuShowing();
+            double drawingFrom = clock.Elapsed.TotalSeconds;
             foreach (var w in windows)
             {
                 var part = w.Part;
+                string name = part.GetType().Name;
+                CpuBook.Enter("tick", name);
+                icons.For = part;
                 bool animating = part.Tick(dt);
                 // Only a window that shows glass is redrawn for what's behind it or for the light
                 // (the Dock without its slab has none, nor has the animals' window).
@@ -384,9 +410,13 @@ public sealed unsafe class ShellHost : IDisposable
                 part.CollectGlass(shapes);
                 bool glassy = shapes.Count > 0 && (!(ctx.Soft && part.SoftSurfaces) || SoftUI.Clear > 0.01f);   // solid soft surfaces don't show what's behind them
                 bool relight = cursorMoved && w.Shown && glassy && Relight(w);
-                bool visible = part.Visible && !(hiddenForFullscreen && (part == bar || part == dock || part == desktopFolders || part == animals || part == tank));
+                bool visible = part.Visible && !(hiddenForFullscreen && (part == bar || part == dock || part == edgeFolders || part == animals));
+                if (part == animals) animalsShown = visible;
                 if (!visible) { w.Hide(); continue; }
+                CpuBook.Enter("place", name);
+                double placing = clock.Elapsed.TotalSeconds;
                 restack |= w.Place(part.Bounds);
+                if (part == dock) dockRegion = Math.Max(dockRegion, clock.Elapsed.TotalSeconds - placing);
                 bool wasShown = w.Shown;
                 restack |= w.Show(activate: !wasShown && part.Activatable);
                 if (!wasShown || part.Dirty || animating || (freshRender && glassy) || relight)
@@ -394,8 +424,13 @@ public sealed unsafe class ShellHost : IDisposable
                     Render(w);
                     part.Dirty = false;
                     rendered = true;
+                    dockDrawn |= part == dock;
+                    animalsDrawn |= part == animals;
+                    edgeDrawn |= part == edgeFolders;
                 }
             }
+            icons.For = null;
+            CpuBook.Enter("restack");
             // Moving or showing a window puts it on top of the others; put them back in
             // list order (full-screen pages, bar, island, Dock, panels, settings), so the
             // island never ends up under the bar and panels stay above everything.
@@ -414,17 +449,182 @@ public sealed unsafe class ShellHost : IDisposable
                 }
             }
             ctx.DockReserved = dock.ReservedHeight;
+            double drawing = clock.Elapsed.TotalSeconds - drawingFrom;
 
-            if (rendered) Win32.DwmFlush();
+            if (rendered)
+            {
+                double work = clock.Elapsed.TotalSeconds - now;
+                CpuBook.Enter("wait");
+                Win32.DwmFlush();
+                CpuBook.Enter("frame logs");
+                TimeDockFrames(dockDrawn && dock.QuickRegion, work, drawing);
+                TimeAnimalFrames(animalsDrawn && dock.Rink.Tumbling, work);
+                if (animalsDrawn) TimeWalkFrames(!dock.Rink.Tumbling);
+                TimeEdgeFrames(edgeDrawn && edgeFolders.Animating, work);
+            }
             else
             {
+                CpuBook.Enter("wait");
+                TimeDockFrames(false, 0, 0);
+                TimeAnimalFrames(false, 0);
+                TimeEdgeFrames(false, 0);
                 // Nothing to draw: wait for input, or until the animals want their next frame, at most
                 // 25 ms (the clock, the pointer's light and the rest still come round often enough).
-                double wait = Math.Clamp(dock.Rink.NextFrameIn * 1000.0, 1, 25);
-                Win32.MsgWaitForMultipleObjects(0, null, false, (uint)wait, Win32.QS_ALLINPUT);
+                // Animals nobody sees (the Dock hidden, a full-screen program in front) want no frames: asked
+                // for one every frame while hidden, this loop went round without a pause.
+                float next = animalsShown ? dock.Rink.NextFrameIn : float.MaxValue;
+                if (next < 0.02f)
+                {
+                    // An animal walking: wait for the screen's next refresh, so its pictures land on every other one
+                    // evenly (the timer behind the wait below only wakes every 15.6 ms or so, which put them on every
+                    // second, third or fourth refresh by chance).
+                    double before = clock.Elapsed.TotalSeconds;
+                    try { capture.WaitForVBlank(); } catch (Exception) { }
+                    // A screen that is off (or a remote session) may not wait at all: never go round without a pause.
+                    if (clock.Elapsed.TotalSeconds - before < 0.0002) Win32.MsgWaitForMultipleObjects(0, null, false, 1, Win32.QS_ALLINPUT);
+                }
+                else Win32.MsgWaitForMultipleObjects(0, null, false, (uint)Math.Clamp(next * 1000.0, 1, 25), Win32.QS_ALLINPUT);
             }
         }
         return 0;
+    }
+
+    readonly List<float> dockGaps = [], dockWork = [];
+    double dockRunStart = -1, dockLastFrame, dockDrawingMost, dockRegion;
+
+    /// <summary>
+    /// How smoothly the Dock falls and comes back, on the screen's own clock (DwmFlush returns as a frame goes to the
+    /// screen): each run of frames it moves in is logged when it stops, with how many frames a second, the usual and the
+    /// longest gap between them, how many came late, how long our own work for a frame usually and at most took (and the
+    /// drawing in it), and which program was in front. A fall someone calls jerky then has numbers behind it: late frames
+    /// with short work are the screen's or another program's (a game in front sets the pace with G-SYNC), long work ours.
+    /// </summary>
+    void TimeDockFrames(bool moving, double work, double drawing)
+    {
+        double t = clock.Elapsed.TotalSeconds;
+        if (moving)
+        {
+            if (dockRunStart < 0) { dockRunStart = t; dockGaps.Clear(); dockWork.Clear(); dockDrawingMost = 0; dockRegion = 0; }
+            else dockGaps.Add((float)(t - dockLastFrame));
+            dockLastFrame = t;
+            dockWork.Add((float)work);
+            dockDrawingMost = Math.Max(dockDrawingMost, drawing);
+            return;
+        }
+        if (dockRunStart < 0) return;
+        double span = dockLastFrame - dockRunStart;
+        if (dockGaps.Count >= 10 && span > 0)
+        {
+            dockGaps.Sort();
+            dockWork.Sort();
+            float usual = dockGaps[dockGaps.Count / 2], longest = dockGaps[^1];
+            int late = dockGaps.Count(g => g > usual * 1.5f), slow = dockWork.Count(w => w > 0.004f);
+            Log.Write($"dock moved: {dockGaps.Count + 1} frames in {span:0.00} s, {dockGaps.Count / span:0} a second; gap usually {usual * 1000:0.0} ms, "
+                + $"longest {longest * 1000:0.0} ms, {late} late; our work usually {dockWork[dockWork.Count / 2] * 1000:0.0} ms, at most {dockWork[^1] * 1000:0.0} ms "
+                + $"(drawing at most {dockDrawingMost * 1000:0.0} ms, window region {dockRegion * 1000:0.0} ms), {slow} over 4 ms; in front: {FrontProgram()}");
+        }
+        dockRunStart = -1;
+        dockRegion = 0;
+    }
+
+    readonly List<float> animalGaps = [], animalWork = [];
+    double animalRunStart = -1, animalLastFrame;
+
+    /// <summary>
+    /// The same for an animal slipping and rolling on the Dock (drawn every frame the screen shows): one line when it
+    /// gets up, so "the roll isn't smooth" has numbers behind it too.
+    /// </summary>
+    void TimeAnimalFrames(bool moving, double work)
+    {
+        double t = clock.Elapsed.TotalSeconds;
+        if (moving)
+        {
+            if (animalRunStart < 0) { animalRunStart = t; animalGaps.Clear(); animalWork.Clear(); }
+            else animalGaps.Add((float)(t - animalLastFrame));
+            animalLastFrame = t;
+            animalWork.Add((float)work);
+            return;
+        }
+        if (animalRunStart < 0) return;
+        double span = animalLastFrame - animalRunStart;
+        if (animalGaps.Count >= 10 && span > 0)
+        {
+            animalGaps.Sort();
+            animalWork.Sort();
+            float usual = animalGaps[animalGaps.Count / 2], longest = animalGaps[^1];
+            int late = animalGaps.Count(g => g > usual * 1.5f);
+            Log.Write($"animal rolled: {animalGaps.Count + 1} frames in {span:0.00} s, {animalGaps.Count / span:0} a second; gap usually {usual * 1000:0.0} ms, "
+                + $"longest {longest * 1000:0.0} ms, {late} late; our work usually {animalWork[animalWork.Count / 2] * 1000:0.0} ms, at most {animalWork[^1] * 1000:0.0} ms; in front: {FrontProgram()}");
+        }
+        animalRunStart = -1;
+    }
+
+    readonly List<float> edgeGaps = [], edgeWork = [];
+    double edgeRunStart = -1, edgeLastFrame, edgeLastLog = -100;
+
+    /// <summary>
+    /// The desktop's folder cards moving (fanning out, a card pulled out or going back): one line when they stop, at
+    /// most one every 5 s and only for runs of 20 frames or more, so "not smooth" has numbers behind it.
+    /// </summary>
+    void TimeEdgeFrames(bool moving, double work)
+    {
+        double t = clock.Elapsed.TotalSeconds;
+        if (moving)
+        {
+            if (edgeRunStart < 0) { edgeRunStart = t; edgeGaps.Clear(); edgeWork.Clear(); }
+            else edgeGaps.Add((float)(t - edgeLastFrame));
+            edgeLastFrame = t;
+            edgeWork.Add((float)work);
+            return;
+        }
+        if (edgeRunStart < 0 || t - edgeLastFrame < 0.05) return;   // a frame or two without a change is the same run
+        double span = edgeLastFrame - edgeRunStart;
+        if (edgeGaps.Count >= 20 && span > 0 && t - edgeLastLog > 5)
+        {
+            edgeLastLog = t;
+            edgeGaps.Sort();
+            edgeWork.Sort();
+            float usual = edgeGaps[edgeGaps.Count / 2], longest = edgeGaps[^1];
+            int late = edgeGaps.Count(g => g > usual * 1.5f);
+            Log.Write($"desktop cards moved: {edgeGaps.Count + 1} frames in {span:0.00} s, {edgeGaps.Count / span:0} a second; gap usually {usual * 1000:0.0} ms, "
+                + $"longest {longest * 1000:0.0} ms, {late} late; our work usually {edgeWork[edgeWork.Count / 2] * 1000:0.0} ms, at most {edgeWork[^1] * 1000:0.0} ms");
+        }
+        edgeRunStart = -1;
+    }
+
+    readonly List<float> walkGaps = [];
+    double walkLastFrame = -1, nextWalkLog = 20;
+
+    /// <summary>
+    /// How often the animals were really drawn while they walked: ten seconds of it 20 s after the start and then every
+    /// half hour, one line (frames a second, the usual and the longest gap), so "72 a second" is a reading, not a hope.
+    /// </summary>
+    void TimeWalkFrames(bool walking)
+    {
+        double t = clock.Elapsed.TotalSeconds;
+        if (!walking || t < nextWalkLog) { walkLastFrame = -1; return; }
+        if (walkLastFrame >= 0 && t - walkLastFrame < 0.25) walkGaps.Add((float)(t - walkLastFrame));   // not across a time hidden
+        walkLastFrame = t;
+        float span = walkGaps.Sum();
+        if (span < 10) return;
+        walkGaps.Sort();
+        Log.Write($"animals walked: {walkGaps.Count} frames in {span:0.0} s, {walkGaps.Count / span:0} a second; gap usually {walkGaps[walkGaps.Count / 2] * 1000:0.0} ms, "
+            + $"shortest {walkGaps[0] * 1000:0.0} ms, longest {walkGaps[^1] * 1000:0.0} ms; in front: {FrontProgram()}");
+        walkGaps.Clear();
+        walkLastFrame = -1;
+        nextWalkLog = t + 1800;
+    }
+
+    /// <summary>The program whose window is in front (its process name), for the log.</summary>
+    static string FrontProgram()
+    {
+        try
+        {
+            Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out uint pid);
+            using var p = System.Diagnostics.Process.GetProcessById((int)pid);
+            return p.ProcessName;
+        }
+        catch (Exception) { return "?"; }
     }
 
     /// <summary>
@@ -455,6 +655,8 @@ public sealed unsafe class ShellHost : IDisposable
     void Render(GlassWindow w)
     {
         var r = w.Rect;
+        string name = w.Part.GetType().Name;
+        CpuBook.Enter("glass", name);
         var (texture, view) = w.Surface.BeginFrame();
         shapes.Clear();
         w.Part.CollectGlass(shapes);
@@ -466,15 +668,18 @@ public sealed unsafe class ShellHost : IDisposable
 
         // No glass until what's behind it has been captured and blurred once (right after start).
         bool soft = ctx.Soft && w.Part.SoftSurfaces;
-        if (blur.Ready && (!soft || SoftUI.Clear > 0.01f))   // see-through soft surfaces lie on frosted glass
+        if (local.Length > 0 && blur.Ready && (!soft || SoftUI.Clear > 0.01f))   // see-through soft surfaces lie on frosted glass
             renderer.Draw(view, (int)r.W, (int)r.H, desktop.View, width, height, blur, new Vector2(r.X, r.Y), soft ? SoftUI.Frosted(local) : local, light);
+        CpuBook.Enter("draw", name);
         canvas.Begin(texture);
         canvas.Context.Transform = Matrix3x2.CreateTranslation(-r.X, -r.Y);
         if (soft) SoftUI.Surfaces(canvas, shapes, ctx.S);
         Widgets.Soft = soft;
         w.Part.Draw(canvas);
         Widgets.Soft = false;
+        CpuBook.Enter("end draw", name);   // Direct2D hands what was drawn to the graphics card
         canvas.End();
+        CpuBook.Enter("present", name);
         w.Surface.Present();
     }
 
@@ -580,6 +785,7 @@ public sealed unsafe class ShellHost : IDisposable
         // missing (around Alt+Tab), which used to leave the Dock hidden behind an ordinary window.
         bool explorerSays = explorerSaysFullscreen && front == explorerFullscreenWindow;
         bool full = !oursInFront && (explorerSays || WindowOps.CoversMonitor(front, monitorRect, GlassWindow.IsOurs));
+        dock.Fullscreen = full;   // a hiding Dock doesn't come up for the pointer on the bottom edge then
         if (full == hiddenForFullscreen) return;
         hiddenForFullscreen = full;
         Win32.GetWindowThreadProcessId(front, out uint pid);
@@ -656,7 +862,8 @@ public sealed unsafe class ShellHost : IDisposable
         Win32.GetWindowThreadProcessId(Win32.GetForegroundWindow(), out uint front);
         if (front == pid && !Win32.IsIconic(h)) return;   // it came
         if (!WindowOps.IsElevated(pid)) return;
-        Log.Write("switch: an administrator's window didn't come up; Settings opens on General");
+        Log.Write($"switch: an administrator's window didn't come up ({(Win32.IsIconic(h) ? "still minimized" : "not in front")}); Settings opens on General");
+        island.ShowNotice(Strings.AdminSwitchFailed);
         settings.ShowSection(SettingsWindow.Page.General);
         settings.Open();
     }
@@ -716,7 +923,9 @@ public sealed unsafe class ShellHost : IDisposable
     // ---------- checks from outside ----------
 
     // A check sent as WM_COPYDATA marked "GDTC" (from a diagnostics script): "tray-right N" opens
-    // the tray and right-clicks its entry N as by hand once it has landed; "tray-close" closes it.
+    // the tray and right-clicks its entry N as by hand once it has landed; "tray-close" closes it. "explorer PATH" logs
+    // whether Explorer can be asked to do something to a file (see FileActions; nothing is done to it). "dots" logs the
+    // Dock's icons and which have a running dot (a window, or only a tray icon).
     const long CheckMark = 0x47445443;
     (int Entry, double At)? trayCheck;
 
@@ -733,6 +942,8 @@ public sealed unsafe class ShellHost : IDisposable
         Core.Log.Write("check: " + command);
         var words = command.Split(' ');
         if (words[0] == "tray-close") SetPanel(null);
+        else if (words[0] == "dots") Core.Log.Write("check: dots " + dock.DescribeDots());
+        else if (words[0] == "explorer") _ = Sta.Run(() => { Core.Log.Write("check: explorer names it " + FileActions.Reached(command["explorer ".Length..])); return true; });
         else if (words[0] == "tray-right" && words.Length > 1 && int.TryParse(words[1], out int entry))
         {
             SetPanel("tray");
@@ -804,7 +1015,7 @@ public sealed unsafe class ShellHost : IDisposable
                 return 0;
             case Win32.WM_KEYDOWN:
                 if (part == menu) { if (wParam == 0x1B) CloseMenu(giveBackFocus: true); else menu.OnKey((int)wParam); }
-                else if (wParam == 0x1B) { if (part == settings) settings.Close(); else SetPanel(null); }
+                else if (wParam == 0x1B) { if (part == settings) settings.Close(); else if (part == edgeFolders) part.OnKey(0x1B); else SetPanel(null); }
                 else part.OnKey((int)wParam);
                 return 0;
             case Win32.WM_CHAR:
@@ -824,6 +1035,9 @@ public sealed unsafe class ShellHost : IDisposable
                 return null;
             case Win32.WM_ACTIVATE when lParam != 0 && lParam == menuWindow.Hwnd:
                 return null;   // our own menu took the keyboard: the panel it belongs to stays open
+            case Win32.WM_ACTIVATE when part == edgeFolders:
+                if (Win32.LoWord(wParam) == Win32.WA_INACTIVE) edgeFolders.KeyboardLost();   // naming a folder: what's typed is kept
+                return null;
             case Win32.WM_ACTIVATE:
                 // The tray stays open under a program's own menu (it closes on the next click elsewhere).
                 if (Win32.LoWord(wParam) == Win32.WA_INACTIVE && PanelName(part) is string name && ctx.OpenPanel == name && !(part == trayPopup && trayPopup.HandingOff))
@@ -843,7 +1057,7 @@ public sealed unsafe class ShellHost : IDisposable
                     explorerFullscreenWindow = explorerSaysFullscreen && !GlassWindow.IsOurs(front) && !WindowOps.IsShell(cls) && !WindowOps.IsSwitcher(cls) ? front : 0;
                 }
                 return 0;
-            case WM_DROPFILES when part == dock:
+            case WM_DROPFILES when part == dock || part == edgeFolders:
             {
                 var paths = new List<string>();
                 uint count = DragQueryFileW(wParam, 0xFFFFFFFF, null, 0);
@@ -855,7 +1069,9 @@ public sealed unsafe class ShellHost : IDisposable
                 }
                 DragQueryPoint(wParam, out var dropAt);   // in the Dock window
                 DragFinish(wParam);
-                dock.DropFiles(paths, new Vector2(w.Rect.X + dropAt.X, w.Rect.Y + dropAt.Y));
+                var at = new Vector2(w.Rect.X + dropAt.X, w.Rect.Y + dropAt.Y);
+                if (part == dock) dock.DropFiles(paths, at);
+                else edgeFolders.DropFiles(paths, at);
                 return 0;
             }
             case WM_CAPTURECHANGED when captured == w && lParam != w.Hwnd:
@@ -869,6 +1085,19 @@ public sealed unsafe class ShellHost : IDisposable
     }
 
     const uint WM_DROPFILES = 0x0233, WM_CAPTURECHANGED = 0x0215;
+
+    /// <summary>
+    /// Files dropped from Explorer reach this window. Running as administrator, Windows otherwise stops the drop's
+    /// messages from Explorer (an ordinary program) on their way here, and nothing happens on a drop.
+    /// </summary>
+    static void AcceptDrops(nint hwnd)
+    {
+        DragAcceptFiles(hwnd, true);
+        foreach (uint m in new uint[] { WM_DROPFILES, 0x004A /* WM_COPYDATA */, 0x0049 /* WM_COPYGLOBALDATA */ })
+            if (!ChangeWindowMessageFilterEx(hwnd, m, 1 /* MSGFLT_ALLOW */, 0)) Core.Log.Write($"drops: message 0x{m:x} not let through");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)] static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint msg, uint action, nint filterStatus);
     [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern void DragAcceptFiles(nint hwnd, bool accept);
     [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern uint DragQueryFileW(nint drop, uint index, char[]? file, uint size);
     [System.Runtime.InteropServices.DllImport("shell32.dll")] static extern void DragFinish(nint drop);

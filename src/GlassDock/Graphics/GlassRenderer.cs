@@ -36,6 +36,13 @@ public readonly record struct GlassStyle(
     public static GlassStyle Panel(float scale) =>
         new(22 * scale, (14 + 6 * Clarity) * scale, 0.08f, 0.9f + 0.7f * (1 - Clarity), Reflection, 0.18f, 24 * scale, new Vector4(0.08f, 0.09f, 0.16f, 0.06f + 0.1f * (1 - Clarity)), Legibility: 1);
 
+    /// <summary>
+    /// Without the drop shadow: for glass whose window region hugs it (the Dock, a menu, a card, a sheet). The region
+    /// clips drawing as plain rectangles, so a shadow reaching past it showed as a square-cornered band round the
+    /// rounded glass (seen on the Dock, 12-06).
+    /// </summary>
+    public GlassStyle Unshadowed => this with { ShadowOpacity = 0 };
+
     public GlassStyle WithBezelFor(float width, float height, float radius)
     {
         // Keep the rim inside small shapes: never wider than about half the shape.

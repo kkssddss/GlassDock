@@ -28,22 +28,46 @@ public static class IconLoader
 
     const int SIIGBF_ICONONLY = 0x4;
 
-    /// <summary>Returns the icon as premultiplied BGRA pixels, or null when the shell has none.</summary>
-    public static Pixels? Load(string parsingName, int size)
+    /// <summary>
+    /// Returns the icon as premultiplied BGRA pixels, or null when there is none. <paramref name="note"/> is
+    /// null when the shell gave it, else what happened (for the log).
+    /// </summary>
+    public static Pixels? Load(string parsingName, int size, out string? note)
     {
+        // A Store app's program saved before an update names a version folder that is gone (see PackagePaths).
+        string current = PackagePaths.Current(parsingName);
+        var pixels = FromShell(current, size, out note);
+        if (pixels is not null && current != parsingName) note = "from the installed version: " + current;
+        return pixels;
+    }
+
+    static Pixels? FromShell(string parsingName, int size, out string? why)
+    {
+        why = null;
         Guid iid = typeof(IShellItemImageFactory).GUID;
-        if (SHCreateItemFromParsingName(parsingName, 0, ref iid, out var factory) != 0 || factory is null)
+        int hr = SHCreateItemFromParsingName(parsingName, 0, ref iid, out var factory);
+        if (hr != 0 || factory is null)
+        {
+            why = $"the shell has no item for it (0x{hr:X8})";
             return null;
+        }
         try
         {
-            if (factory.GetImage(new SIZE { cx = size, cy = size }, SIIGBF_ICONONLY, out nint hbitmap) != 0)
+            hr = factory.GetImage(new SIZE { cx = size, cy = size }, SIIGBF_ICONONLY, out nint hbitmap);
+            if (hr != 0)
+            {
+                why = $"the shell has no image for it (0x{hr:X8})";
                 return null;
+            }
             try
             {
                 var ds = new DIBSECTION();
                 GetObject(hbitmap, Marshal.SizeOf<DIBSECTION>(), ref ds);
                 if (ds.dsBm.bmBits == 0 || ds.dsBm.bmBitsPixel != 32)
+                {
+                    why = $"the shell's image is not 32-bit pixels ({ds.dsBm.bmBitsPixel} bits, bits {(ds.dsBm.bmBits != 0 ? "there" : "none")})";
                     return null;
+                }
                 int w = ds.dsBm.bmWidth, h = ds.dsBm.bmHeight, stride = ds.dsBm.bmWidthBytes;
                 bool bottomUp = ds.dsBmih.biHeight > 0;
                 var pixels = new Pixels(w, h, new byte[w * h * 4]);

@@ -4,7 +4,9 @@ namespace GlassDock.Core;
 public static class Log
 {
     static readonly object gate = new();
-    public static string Dir { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlassDock");
+    /// <summary>Where the log and the settings are. GLASSDOCK_DATA names another folder, so a test never writes the user's own.</summary>
+    public static string Dir { get; } = Environment.GetEnvironmentVariable("GLASSDOCK_DATA") is { Length: > 0 } other
+        ? other : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "GlassDock");
     static string FilePath => Path.Combine(Dir, "glassdock.log");
 
     public static void Write(string message)

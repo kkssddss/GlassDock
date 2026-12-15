@@ -74,12 +74,6 @@ public sealed class ShellContext
     public Action<nint> CheckSwitched { get; set; } = _ => { };
     /// <summary>Opens the Settings window on its Dock page (from the Dock's right-click menus).</summary>
     public Action OpenDockSettings { get; set; } = () => { };
-    /// <summary>
-    /// How bright the scene drawn behind the Dock is at a box (0..1; the aquarium's sea), or null where
-    /// there is none: the Dock's text and glyphs turn dark over a light scene.
-    /// </summary>
-    public Func<Box, float?> SceneLight { get; set; } = _ => null;
-
     /// <summary>Opens, or closes again, the Dock's controls (its look: style, size, what's in its scene).</summary>
     public Action ToggleDockControls { get; set; } = () => { };
     /// <summary>Quits GlassDock (as the Quit menu item does).</summary>
@@ -97,6 +91,8 @@ public sealed class ShellContext
     public string? OpenPanel { get; set; }
     public Action<string?> SetPanel { get; set; } = _ => { };
     public Action<string> Notify { get; set; } = _ => { };
+    /// <summary>What a background thread leaves to be done on the UI thread, before the next frame.</summary>
+    public ConcurrentQueue<Action> OnUi { get; } = new();
     /// <summary>
     /// Opens All apps to pick apps: (already ticked paths, then what to do with the ticked
     /// ones as (name, path) when Done is clicked).
@@ -124,7 +120,11 @@ public sealed class IconCache : IDisposable
 {
     readonly Canvas canvas;
     readonly Dictionary<string, ID2D1Bitmap1?> bitmaps = new(StringComparer.OrdinalIgnoreCase);
-    readonly HashSet<string> pending = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, HashSet<ShellPart>> pending = new(StringComparer.OrdinalIgnoreCase);   // and which parts wait for each
+    /// <summary>The part being ticked or drawn (the host sets it): who an icon not there yet is wanted by.</summary>
+    public ShellPart? For { get; set; }
+    /// <summary>The parts waiting for what the last <see cref="Pump"/> brought in; null: not known, so any of them.</summary>
+    public HashSet<ShellPart>? Waited { get; private set; }
     readonly BlockingCollection<(string key, int size)> requests = new();
     readonly ConcurrentQueue<(string key, Pixels? pixels)> ready = new();
 
@@ -140,17 +140,23 @@ public sealed class IconCache : IDisposable
     public ID2D1Bitmap1? Get(string key, int size = 256)
     {
         if (bitmaps.TryGetValue(key, out var bitmap)) return bitmap;
-        if (pending.Add(key)) requests.Add((key, size));
+        if (!pending.TryGetValue(key, out var waiting)) { pending[key] = waiting = []; requests.Add((key, size)); }
+        if (For is not null) waiting.Add(For);
         return null;
     }
+
+    /// <summary>Asked for and not here yet (false too once it is known that there is none).</summary>
+    public bool Loading(string key) => pending.ContainsKey(key);
 
     /// <summary>Turns finished loads into bitmaps; returns true when something new arrived.</summary>
     public bool Pump()
     {
         bool any = false;
+        Waited = [];
         while (ready.TryDequeue(out var r))
         {
-            pending.Remove(r.key);
+            if (pending.Remove(r.key, out var waiting) && waiting.Count > 0) Waited?.UnionWith(waiting);
+            else Waited = null;
             bitmaps[r.key] = r.pixels is null ? null : canvas.CreateBitmap(r.pixels);
             any = true;
         }
@@ -162,14 +168,17 @@ public sealed class IconCache : IDisposable
         foreach (var (key, size) in requests.GetConsumingEnumerable())
         {
             Pixels? pixels = null;
+            string? note = null;
             try
             {
                 string path = Environment.ExpandEnvironmentVariables(key);
                 string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
                 // A picture as an icon (a Dock item's own image) loads whole; small requests (desktop files) get the shell's icon.
-                pixels = size >= 256 && ext is ".png" or ".jpg" or ".jpeg" or ".bmp" && File.Exists(path) ? ImageFile.Load(path) : IconLoader.Load(path, size);
+                pixels = size >= 256 && ext is ".png" or ".jpg" or ".jpeg" or ".bmp" && File.Exists(path) ? ImageFile.Load(path) : IconLoader.Load(path, size, out note);
             }
-            catch (Exception e) { Log.Write($"icon {key}: {e.Message}"); }
+            catch (Exception e) { note = e.Message; }
+            // Once a session each (the key is asked for once): why an icon is blank, or where it came from instead.
+            if (pixels is null || note is not null) Log.Write($"icon {key}: {(pixels is null ? "none, " : "")}{note}");
             ready.Enqueue((key, pixels));
         }
     }

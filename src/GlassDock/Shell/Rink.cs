@@ -16,18 +16,19 @@ namespace GlassDock.Shell;
 ///
 /// They waddle about and now and then slip: a fright first (a jolt, eyes popping, the face
 /// pulled out of shape), then a moment frozen stiff as a slanted right trapezoid, then curled
-/// into a ball that slides over the ice and bounces off the snow until it stops. A ball that
+/// into a ball that rolls fast over the ice and bounces off the snow until it stops. A ball that
 /// slides into someone knocks them into slipping too. Then they get up a little dizzy.
 ///
-/// The penguins and the little yeti are the game's own pictures (<see cref="SpriteSet"/>) when they
+/// The penguins and the little yeti are pictures (<see cref="SpriteSet"/>) when they
 /// were built in, and drawn by code otherwise: the hit picture is the fright, warped into the slant
-/// and spun as the ball.
+/// and rolled as it is (the user wants the animal's own shape kept), touching
+/// the ice all the way round.
 ///
 /// Light on the machine: what's painted over the ice is painted once (when the Dock's size
 /// changes); the ice and the animals have their own small window over the Dock
-/// (<see cref="Parts.IceScene"/>, with the ice), redrawn only as often as the animals need: 30 times a
-/// second while one slides or startles, 20 while they walk, a few times while they rest. One unit is
-/// u pixels (1.8 at 100%).
+/// (<see cref="Parts.IceScene"/>, with the ice), redrawn only as often as the animals need: every frame
+/// the screen shows while one slips or rolls, every other one (72 a second at 144 Hz) while they walk or dance,
+/// 30 times a second while they all rest. One unit is u pixels (1.8 at 100%).
 /// </summary>
 public sealed class Rink : IDisposable
 {
@@ -80,7 +81,7 @@ public sealed class Rink : IDisposable
             foreach (var a in critters) a.Prepare(canvas);
         }
 
-        // Only as often as they need: a sliding ball 30 times a second, a walk 20, a rest a few.
+        // Only as often as they need: every frame while one slips or rolls, every other while they walk, 30 a second at rest.
         frameTime = frame;
         sinceFrame += dt;
         AnimalsMoved = animals && sinceFrame >= frameTime;
@@ -125,12 +126,15 @@ public sealed class Rink : IDisposable
     {
         DrawIce(c);
         DrawAnimals(c);
-        // the game's snow is in front of the animals: their feet sink into it, and a ball rolling over it goes behind its lip
+        // the pictures' snow is in front of the animals: their feet sink into it, and a ball rolling over it goes behind its lip
         if (Ice && slab is { Snowy: true, Picture: { } ground } s) c.Image(ground, s.Area.X, s.Area.Y, s.Area.W, s.Area.H);
     }
 
     /// <summary>The animals want a new frame (see <see cref="Tick"/>).</summary>
     public bool AnimalsMoved { get; private set; }
+
+    /// <summary>Someone is slipping, rolling or getting up.</summary>
+    public bool Tumbling => animals && critters.Any(a => a.Tumbling);
 
     /// <summary>Seconds until the scene wants its next frame, for the animals or the light (the host waits no longer than that between rounds).</summary>
     public float NextFrameIn => frameTime == float.MaxValue ? float.MaxValue : MathF.Max(0, frameTime - sinceFrame);
@@ -171,6 +175,12 @@ public sealed class Rink : IDisposable
         string[] kinds = want == "all" ? Everyone : [want];
         for (int i = 0; i < kinds.Length; i++)
             critters.Add(new Critter(kinds[i], i, (i + 0.5f) / kinds.Length, i % 2 == 0 ? 1 : -1));
+    }
+
+    /// <summary>The ground goes from under them (the Dock falling off the screen): whoever is on their feet gets a fright, and slips as usual.</summary>
+    public void Fright()
+    {
+        foreach (var a in critters) a.Fright();
     }
 
     /// <summary>A ball sliding into someone on their feet knocks them into slipping too, and loses some speed.</summary>
@@ -284,10 +294,10 @@ public sealed class Rink : IDisposable
         public float GlassRadius;
         Box ringBox;
         float radius, x0, x1, y, u;
-        float pixel;     // the game's ground: screen pixels per picture pixel (the animals' own scale)
-        bool snowy;      // the slab is the game's snowy ground, not glass
+        float pixel;     // the pictures' ground: screen pixels per picture pixel (the animals' own scale)
+        bool snowy;      // the slab is the pictures' snowy ground, not glass
 
-        /// <summary>The slab is the game's snowy ground (drawn in front of the animals, see <see cref="DrawScene"/>).</summary>
+        /// <summary>The slab is the pictures' snowy ground (drawn in front of the animals, see <see cref="DrawScene"/>).</summary>
         public bool Snowy => snowy;
         bool isRing;
         bool failed;
@@ -321,7 +331,7 @@ public sealed class Rink : IDisposable
             };
         }
 
-        // The game's snowy ground (El Nath's snow-capped rock, from the map the little yeti lives on), when
+        // The pictures' snowy ground (snow-capped rock), when
         // built in: its left end (the right one is it mirrored) and a stretch that repeats seamlessly.
         static Pixels? GroundLeft => BuiltInPictures.Get("Sprites/ground/left.png");
         static Pixels? GroundMiddle => BuiltInPictures.Get("Sprites/ground/middle.png");
@@ -335,7 +345,7 @@ public sealed class Rink : IDisposable
         {
             if (GroundMiddle is { } middle && GroundLeft is not null)
             {
-                // the game's snow on a thin sheet of liquid glass: the animals walk on the snow, as in El Nath,
+                // the pictures' snow on a thin sheet of liquid glass: the animals walk on the snow,
                 // and under it the glass, clear like the Dock's, shows a sliver below the snow
                 float top = y - SnowLine * pixel, h = middle.Height * pixel;
                 var glass = new Box(x0, y - 1.5f * u, x1 - x0, top + h - (y - 1.5f * u) + 4 * u);
@@ -400,7 +410,7 @@ public sealed class Rink : IDisposable
             SnowOnTop(c, rng, w, top);
         }
 
-        /// <summary>The game's snowy ground, as big as the animals: its left end, the stretch repeating along, and the left end mirrored at the right.</summary>
+        /// <summary>The pictures' snowy ground, as big as the animals: its left end, the stretch repeating along, and the left end mirrored at the right.</summary>
         void PaintGround(Canvas c)
         {
             using var left = c.CreateBitmap(GroundLeft!);
@@ -507,7 +517,10 @@ public sealed class Rink : IDisposable
         bool placed;
         ID2D1Bitmap1? stiff;      // the frozen fright, drawn once (see Prepare)
         float stiffU;
-        readonly SpriteSet? sprites;   // the game's pictures, when built in
+        readonly float[]? rollLift;   // the frightened body's lowest point below its middle, turn by turn (see RollShape)
+        readonly Vector2 rollCenter;  // the middle it turns round, in picture pixels
+        readonly float rollRadius;    // how far it goes along for each turn of one radian (units): its average lift
+        readonly SpriteSet? sprites;   // the pictures, when built in
         float animClock;
 
         /// <summary>Units per picture pixel: at 100% size, one screen pixel per picture pixel at 100% scale (the size setting scales the unit).</summary>
@@ -522,11 +535,27 @@ public sealed class Rink : IDisposable
         /// <summary>How long one frame of it may stay on screen: short while it slides or startles, longer at rest.</summary>
         public float FrameTime => state switch
         {
-            State.Startle or State.Stiff or State.Curl or State.Slide or State.Uncurl => 1 / 30f,
-            State.Walk => 1 / 20f,
-            State.Dizzy or State.Dance => 1 / 15f,
-            _ => 1 / 8f,   // resting: breathing frames, blinks
+            // Every frame the screen shows while it slips and rolls: an animal rolling 200-300 pixels a second, drawn
+            // 30 times a second, jumped 7-10 pixels at a time (the user: too few frames in the roll).
+            State.Startle or State.Stiff or State.Curl or State.Slide or State.Uncurl => 0,
+            // Walking at 20 a second looked choppy (the user asked for three times as many); every frame (144 a second here) cost
+            // GlassDock about twice the CPU, so the user picked 72: every other frame of a 144 Hz screen,
+            // every frame of a 60 Hz one (see EveryOtherFrame). Pictures keep their own pace (a walk's
+            // picture changes every 0.12-0.17 s); where it is and how it leans move each time it's drawn.
+            State.Walk or State.Dizzy or State.Dance => EveryOtherFrame,
+            _ => 1 / 30f,   // resting: breathing pictures (every 0.18 s) and blinks, shown within a thirtieth of a second
         };
+
+        /// <summary>
+        /// A walk's frame time: the host waits for the screen's frames while an animal walks (see its loop), so this many
+        /// seconds since the last picture means every second frame at 120-165 Hz (72 a second at 144), every third at
+        /// 240 Hz, every frame at 60 Hz; it sits between one and two frames of a 144 Hz screen (6.9 and 13.9 ms) so the
+        /// screen's small wobbles never tip it.
+        /// </summary>
+        public const float EveryOtherFrame = 0.0115f;
+
+        /// <summary>Slipping, rolling or getting up: the moments the frame log times (see the host's TimeAnimalFrames).</summary>
+        public bool Tumbling => state is State.Startle or State.Stiff or State.Curl or State.Slide or State.Uncurl;
         public float X => x;
         public float BallRadius => look.Ball;
         public float HalfWidth => look.Half;
@@ -539,6 +568,7 @@ public sealed class Rink : IDisposable
             Kind = kind;
             sprites = kind is "king" or "penguin" or "yeti" or "bigyeti" ? SpriteSet.For(kind) : null;
             look = sprites is null ? LookOf(kind) : SpriteLook(sprites, LookOf(kind));
+            if (sprites is not null) (rollLift, rollCenter, rollRadius) = RollShape(sprites["hit1"][0]);
             rng = new Random(3 + order * 17);
             this.order = order;
             this.place = place;
@@ -590,8 +620,18 @@ public sealed class Rink : IDisposable
             return frames[(int)(animClock / seconds) % frames.Count];
         }
 
-        /// <summary>Where it may be drawn this frame in any pose, with room for the window region trailing it by a frame or two.</summary>
-        public Box Area => new(x - (look.Half + 10) * u, ground - (look.Height * 1.35f + 14) * u, (2 * look.Half + 20) * u, (look.Height * 1.35f + 20) * u);
+        /// <summary>
+        /// Where it may be drawn this frame in any pose, with room for the window region trailing it by a frame or two; a
+        /// rolling ball gets as much again as it covers in 80 ms each way (the region follows at most 20 times a second).
+        /// </summary>
+        public Box Area
+        {
+            get
+            {
+                float reach = state == State.Slide ? MathF.Abs(Speed) * u * 0.08f : 0;
+                return new(x - (look.Half + 10) * u - reach, ground - (look.Height * 1.35f + 14) * u, (2 * look.Half + 20) * u + 2 * reach, (look.Height * 1.35f + 20) * u);
+            }
+        }
 
         public void SetTrack(float x0, float x1, float y, float unit)
         {
@@ -620,6 +660,12 @@ public sealed class Rink : IDisposable
         {
             Speed = speed;
             Enter(State.Startle, 0);
+        }
+
+        /// <summary>The ground dropped away under it: a fright on the spot, then the stiff moment and the slide (not while it holds a pose).</summary>
+        public void Fright()
+        {
+            if (Standing && !action.StartsWith("pose-", StringComparison.Ordinal)) Slip(0);
         }
 
         /// <summary>Hit by a ball sliding at <paramref name="speed"/>: off it goes the same way.</summary>
@@ -658,7 +704,7 @@ public sealed class Rink : IDisposable
                     }
                     else if (Chance(0.05f, dt)) Enter(State.Rest, Rand(1.2f, 2.6f));
                     else if (action is "mix" or "walk" && Chance(action == "mix" ? 0.08f : 0.06f, dt)) Slip(facing * (look.Speed + Rand(10, 18)));
-                    else if (action is "mix" or "roll" && Chance(action == "roll" ? 0.35f : 0.02f, dt)) { Speed = facing * Rand(45, 70); Enter(State.Curl, 0); }
+                    else if (action is "mix" or "roll" && Chance(action == "roll" ? 0.35f : 0.02f, dt)) { Speed = facing * Rand(100, 140); Enter(State.Curl, 0); }
                     else if (action == "mix" && Chance(0.02f, dt)) Enter(State.Dance, Rand(4, 7));
                     break;
                 case State.Rest:
@@ -673,12 +719,12 @@ public sealed class Rink : IDisposable
                     if (stateTime >= StiffTime)
                     {
                         float way = Speed != 0 ? MathF.Sign(Speed) : x >= to ? -1 : x <= from ? 1 : facing;
-                        Speed = way * Rand(55, 85);
+                        Speed = way * Rand(110, 160);   // twice what it was: the user found the roll slow
                         Enter(State.Curl, 0);
                     }
                     break;
                 case State.Curl:
-                    if (stateTime >= Morph) { rolled = 0; rollLength = MathF.Tau * Rand(1, 2.2f); Enter(State.Slide, 0); }
+                    if (stateTime >= Morph) { rolled = 0; rollLength = MathF.Tau * Rand(2.5f, 4.5f); Enter(State.Slide, 0); }
                     break;
                 case State.Slide:
                 {
@@ -688,7 +734,7 @@ public sealed class Rink : IDisposable
                     float before = x, pace = MathF.Abs(Speed), was = roll;
                     Glide(dt, 0, bounce: true);
                     if (Speed != 0) { Speed = MathF.Sign(Speed) * pace; facing = MathF.Sign(Speed); }
-                    float turned = (x - before) / (look.Ball * u) * 0.75f;
+                    float turned = (x - before) / ((rollLift is null ? look.Ball : rollRadius) * u);   // it rolls, it doesn't skid: as far round as it went along
                     roll += turned;
                     rolled += MathF.Abs(turned);
                     if (rolled >= rollLength && MathF.Floor(was / MathF.Tau) != MathF.Floor(roll / MathF.Tau))
@@ -820,7 +866,7 @@ public sealed class Rink : IDisposable
                         DrawStiff(c, saved, feet, t, reflection);
                         break;
                     case State.Curl or State.Uncurl when sprites is not null:
-                        BallAt(c, saved, feet, 1);   // the game's pictures roll as they are: no curling up to show
+                        BallAt(c, saved, feet, 1);   // the pictures roll as they are: no curling up to show
                         break;
                     case State.Curl or State.Uncurl:
                     {
@@ -861,7 +907,7 @@ public sealed class Rink : IDisposable
 
         /// <summary>
         /// The figure itself, feet at the origin, facing right, in units (<paramref name="t"/> includes
-        /// the unit): the game's <paramref name="picture"/> when there is one, else drawn by code.
+        /// the unit): the <paramref name="picture"/> when there is one, else drawn by code.
         /// </summary>
         void Figure(Canvas c, Matrix3x2 t, Pose p, SpriteSet.Frame? picture = null)
         {
@@ -908,7 +954,7 @@ public sealed class Rink : IDisposable
             bool mirrored;
             if (sprites?["hit1"][0] is { } hit)
             {
-                // The game's hit picture (it faces left), at one picture pixel per screen pixel at 100%.
+                // The hit picture (it faces left), at one picture pixel per screen pixel at 100%.
                 float px = u * PicturePixel;
                 (w, h, origin, bitmap, mirrored, shrinkBy) = (hit.Width * px, hit.Height * px, hit.Feet * px, SpriteSet.Bitmap(c, hit), true, 0.45f);
             }
@@ -966,13 +1012,14 @@ public sealed class Rink : IDisposable
         {
             if (sprites?["hit1"][0] is { } hit)
             {
-                // Rolling: the frightened picture itself, just as it is, turning round the middle of
-                // what's drawn as it slides, so it bobs as its corners come round (it faces left:
-                // mirrored). Nothing round it, not even a shadow.
-                var body = hit.Body;
-                float w = body.W * PicturePixel, h = body.H * PicturePixel;
-                float lift = (MathF.Abs(w * MathF.Sin(roll)) + MathF.Abs(h * MathF.Cos(roll))) / 2 * 0.92f;
-                c.Context.Transform = Matrix3x2.CreateTranslation(-body.CenterX, -body.CenterY) * Matrix3x2.CreateScale(-PicturePixel, PicturePixel)
+                // Rolling: the frightened picture itself, just as it is, turning round the middle of its
+                // body as it slides (it faces left: mirrored), lifted so the body's lowest pixel just
+                // touches the ice at every turn. Lifting it by its whole rectangle (corners that are
+                // see-through) made it hop four times a turn; counting the little yeti's sweat drops,
+                // which float apart from it, lifted it off the ice whenever one came round underneath and
+                // swung it round a point beside its middle. Nothing round it, not even a shadow.
+                float lift = LiftAt(roll * facing);
+                c.Context.Transform = Matrix3x2.CreateTranslation(-rollCenter) * Matrix3x2.CreateScale(-PicturePixel, PicturePixel)
                     * Matrix3x2.CreateScale(facing, 1) * Matrix3x2.CreateRotation(roll) * Matrix3x2.CreateScale(scale * u)
                     * Matrix3x2.CreateTranslation(feet.X, feet.Y - lift * scale * u) * saved;
                 c.Context.DrawBitmap(SpriteSet.Bitmap(c, hit), new RawRectF(0, 0, hit.Width, hit.Height), c.Opacity, InterpolationMode.HighQualityCubic, null, null);
@@ -988,6 +1035,80 @@ public sealed class Rink : IDisposable
                 case "penguin": PepeBall(c, r, crowned: false); break;
                 default: YetiBall(c, r); break;
             }
+        }
+
+        const int LiftSteps = 256;
+
+        /// <summary>
+        /// The frightened picture's body as it rolls: the biggest piece of it that hangs together (bits floating apart
+        /// from it, like the little yeti's sweat drops, only turn with it), the middle of that piece (picture pixels),
+        /// how far below that middle its lowest opaque pixel lies, in units, for each of <see cref="LiftSteps"/> turns
+        /// from upright, facing right (mirrored, as drawn), and the average of those, as its rolling radius. Facing left
+        /// it is the same picture turned the other way: <see cref="LiftAt"/> takes the turn times the facing.
+        /// </summary>
+        static (float[] lift, Vector2 center, float radius) RollShape(SpriteSet.Frame hit)
+        {
+            var p = hit.Pixels;
+            int w = p.Width, h = p.Height;
+            bool Solid(int x, int y) => p.Data[(y * w + x) * 4 + 3] > 40;
+            // The biggest piece that hangs together (pixels touching side or corner).
+            var piece = new int[w * h];
+            int pieces = 0, biggest = 0, biggestSize = 0;
+            var queue = new Queue<int>();
+            for (int start = 0; start < w * h; start++)
+            {
+                if (piece[start] != 0 || !Solid(start % w, start / w)) continue;
+                int id = ++pieces, size = 0;
+                piece[start] = id;
+                queue.Enqueue(start);
+                while (queue.Count > 0)
+                {
+                    int at = queue.Dequeue(), ax = at % w, ay = at / w;
+                    size++;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                        {
+                            int nx = ax + dx, ny = ay + dy;
+                            if (nx < 0 || ny < 0 || nx >= w || ny >= h || piece[ny * w + nx] != 0 || !Solid(nx, ny)) continue;
+                            piece[ny * w + nx] = id;
+                            queue.Enqueue(ny * w + nx);
+                        }
+                }
+                if (size > biggestSize) { biggestSize = size; biggest = id; }
+            }
+            int x0 = w, y0 = h, x1 = -1, y1 = -1;
+            for (int i = 0; i < w * h; i++)
+                if (piece[i] == biggest && biggest != 0)
+                {
+                    x0 = Math.Min(x0, i % w); x1 = Math.Max(x1, i % w);
+                    y0 = Math.Min(y0, i / w); y1 = Math.Max(y1, i / w);
+                }
+            var center = x1 < 0 ? new Vector2(w / 2f, h / 2f) : new Vector2((x0 + x1 + 1) / 2f, (y0 + y1 + 1) / 2f);
+            var points = new List<Vector2>();
+            for (int i = 0; i < w * h; i++)
+                if (piece[i] == biggest && biggest != 0)
+                    points.Add(new Vector2(-(i % w + 0.5f - center.X), i / w + 0.5f - center.Y) * PicturePixel);
+            var lift = new float[LiftSteps];
+            float sum = 0;
+            for (int i = 0; i < LiftSteps; i++)
+            {
+                float a = i * MathF.Tau / LiftSteps, sin = MathF.Sin(a), cos = MathF.Cos(a), low = 0;
+                foreach (var q in points) low = MathF.Max(low, q.X * sin + q.Y * cos);   // y after turning by a
+                lift[i] = low + 0.5f * PicturePixel;
+                sum += lift[i];
+            }
+            return (lift, center, MathF.Max(1, sum / LiftSteps));
+        }
+
+        /// <summary>The frightened picture's lift (units) turned by <paramref name="angle"/>, between the table's steps.</summary>
+        float LiftAt(float angle)
+        {
+            if (rollLift is null) return look.Ball;
+            float k = angle / MathF.Tau * LiftSteps;
+            k -= MathF.Floor(k / LiftSteps) * LiftSteps;
+            int i = Math.Min((int)k, LiftSteps - 1);
+            float f = k - i;
+            return rollLift[i] * (1 - f) + rollLift[(i + 1) % LiftSteps] * f;
         }
 
         /// <summary>"!" over its head, popping in; drawn upright whichever way it faces.</summary>

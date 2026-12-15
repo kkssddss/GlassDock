@@ -23,6 +23,15 @@ public sealed class ContextMenu : ShellPart
 
     public ContextMenu(ShellContext ctx) : base(ctx) { }
 
+    // A row that is one of a few choices starts with one of these: its tick (or the room for it) is drawn before it.
+    const char Ticked = '\u0001', Unticked = '\u0002';
+    /// <summary>A row that is one of a few choices: ticked when it's the one picked now.</summary>
+    public static string Choice(bool picked, string label) => (picked ? Ticked : Unticked) + label;
+    static bool IsChoice(string label) => label.Length > 0 && label[0] is Ticked or Unticked;
+    static string Plain(string label) => IsChoice(label) ? label[1..] : label;
+    bool choices;   // some rows are choices: every row's text moves over for the ticks
+    float TickRoom => choices ? 18 * S : 0;
+
     /// <summary>Called with the chosen item's action (the host closes the menu first).</summary>
     public Action<Action?>? Chosen { get; set; }
     /// <summary>The focused window the menu belongs to (e.g. All apps), or 0.</summary>
@@ -34,9 +43,10 @@ public sealed class ContextMenu : ShellPart
     public override Box Bounds => open ? box.Inflate(28 * S) : new Box(0, 0, 1, 1);
     public override IEnumerable<Box> HitAreas => [box];
 
-    float FontSize => 13 * S;
-    float RowH => 28 * S;
-    float SeparatorH => 11 * S;
+    float tight = 1;   // a long menu on a small screen: its rows closer together
+    float FontSize => 13 * S * MathF.Max(0.8f, tight);
+    float RowH => 28 * S * tight;
+    float SeparatorH => 11 * S * tight;
     float Pad => 6 * S;
     float Radius => 13 * S;
 
@@ -46,17 +56,21 @@ public sealed class ContextMenu : ShellPart
         items = list;
         Owner = owner;
         hover = -1;
-        float textW = items.Where(i => i.label is not null).Select(i => Ctx.Canvas.Measure(i.label!, FontSize)).DefaultIfEmpty(0).Max();
-        float w = Math.Clamp(textW + 2 * Pad + 36 * S, 190 * S, 440 * S);
+        choices = items.Any(i => i.label is { } l && IsChoice(l));
+        float margin = 8 * S;
+        tight = 1;
+        float whole = items.Sum(i => i.label is null ? SeparatorH : RowH), room = Ctx.Height - 2 * margin - 2 * Pad;
+        if (whole > room) tight = MathF.Max(0.5f, room / whole);
+        float textW = items.Where(i => i.label is not null).Select(i => Ctx.Canvas.Measure(Plain(i.label!), FontSize)).DefaultIfEmpty(0).Max();
+        float w = Math.Clamp(textW + 2 * Pad + 36 * S + TickRoom, 190 * S, 440 * S);
         float h = 2 * Pad + items.Sum(i => i.label is null ? SeparatorH : RowH);
         // Down and to the right of the pointer, flipped when that would leave the screen
         // (from the Dock it opens upward).
-        float margin = 8 * S;
         float x = at.X + 2 * S, y = at.Y + 2 * S;
         if (x + w > Ctx.Width - margin) x = at.X - w - 2 * S;
         if (openUp || y + h > Ctx.Height - margin) y = at.Y - h - 2 * S;
-        x = Math.Clamp(x, margin, Ctx.Width - w - margin);
-        y = Math.Clamp(y, margin, Ctx.Height - h - margin);
+        x = Math.Clamp(x, margin, MathF.Max(margin, Ctx.Width - w - margin));
+        y = Math.Clamp(y, margin, MathF.Max(margin, Ctx.Height - h - margin));
         box = new Box(MathF.Round(x), MathF.Round(y), MathF.Ceiling(w), MathF.Ceiling(h));
         anchor = new Vector2(Math.Clamp(at.X, box.X, box.Right), Math.Clamp(at.Y, box.Y, box.Bottom));
         open = true;
@@ -106,7 +120,7 @@ public sealed class ContextMenu : ShellPart
         {
             Frost = panel.Frost,
             Tint = new Vector4(0.07f, 0.08f, 0.13f, 0.22f * a),
-            ShadowOpacity = panel.ShadowOpacity * 1.4f * a,
+            ShadowOpacity = 0,   // its window region is the menu itself (see GlassStyle.Unshadowed)
         };
         shapes.Add(GlassShape.Create(g.X, g.Y, g.W, g.H, Radius * Scale, style));
     }
@@ -129,7 +143,8 @@ public sealed class ContextMenu : ShellPart
             }
             bool enabled = Selectable(i);
             if (i == hover) c.FillRoundRect(r.X, r.Y, r.W, r.H, 7 * S, Ink.Blue);
-            c.Text(label, r.X + 12 * S, r.Y, r.W - 24 * S, r.H, FontSize, enabled ? Ink.Primary : Ink.Dim, shadow: i != hover);
+            if (label.Length > 0 && label[0] == Ticked) Glyphs.Check(c, r.X + 12 * S + 6 * S, r.CenterY, 11 * S, enabled ? Ink.Primary : Ink.Dim, S);
+            c.Text(Plain(label), r.X + 12 * S + TickRoom, r.Y, r.W - 24 * S - TickRoom, r.H, FontSize, enabled ? Ink.Primary : Ink.Dim, shadow: i != hover);
         }
         c.Moving = false;
         c.DarkInk = false;

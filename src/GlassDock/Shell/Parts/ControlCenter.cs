@@ -1,7 +1,9 @@
 using System.Numerics;
 using GlassDock.Apps;
+using GlassDock.Core;
 using GlassDock.Graphics;
 using GlassDock.SystemInfo;
+using Vortice.Direct2D1;
 using Vortice.DirectWrite;
 using Vortice.Mathematics;
 
@@ -15,8 +17,11 @@ namespace GlassDock.Shell.Parts;
 /// "More" opens three tabs, one per place that can change the picture:
 ///   Monitor — the monitor's own brightness, contrast, color gains and white point (DDC/CI),
 ///   Windows — HDR, SDR brightness while HDR is on,
-///   NVIDIA  — the GPU color table per channel (brightness, contrast, gamma), vibrance, hue.
+///   GPU     — the GPU color table per channel (brightness, contrast, gamma), vibrance (AMD: saturation), hue.
 /// "Restore Mac defaults" puts all of it back except brightness.
+/// What opens inside it (More, a device list) unrolls on the side away from the edge the panel hangs from, so the
+/// button clicked stays under the pointer and nothing jumps: the panel opens upward from the Dock, so rows
+/// added under More used to push More itself up. Hovering a control names what it does.
 /// </summary>
 public sealed class ControlCenter : PanelPart
 {
@@ -33,7 +38,12 @@ public sealed class ControlCenter : PanelPart
     List<AudioDevice> speakers = [], mics = [];
     string? speakerId, micId;
     Audio.Flow? pickerOpen;
-    bool more;                   // the three display tabs are showing
+    bool more;                   // the three display tabs are showing (or opening)
+    // How much of each opening part shows, in pixels, eased toward its full height (0 when shut): slower than a click,
+    // no overshoot (95% in about 0.3 s).
+    Spring moreH = new(0, 0.42f, 1, 0.3f), soundList = new(0, 0.42f, 1, 0.3f), micList = new(0, 0.42f, 1, 0.3f);
+    Spring tipFade = new(0, 0.16f, 1, 0.01f);
+    (Target target, int index) tipFor;
     int tab;                     // 0 = monitor, 1 = Windows, 2 = NVIDIA
     bool tabChosen;
     int channel;                 // 0 = all, 1..3 = R, G, B
@@ -49,6 +59,15 @@ public sealed class ControlCenter : PanelPart
 
     public ControlCenter(ShellContext ctx) : base(ctx) { }
 
+    /// <summary>For pictures: "more" opens More, "pick" the speakers' list, "tip" rests the pointer on the volume.</summary>
+    public void Preview(string state)
+    {
+        if (state == "more") { more = true; ReadWindows(); }
+        if (state == "pick") pickerOpen = Audio.Flow.Render;
+        if (state == "tip") hover = (Target.SpeakerSlider, 0);
+        Dirty = true;
+    }
+
     /// <summary>For screenshots: show a display tab (0 monitor, 1 Windows, 2 NVIDIA).</summary>
     public void ShowTab(int index) { more = true; tabChosen = true; tab = Math.Clamp(index, 0, 2); if (tab == 1) ReadWindows(); Dirty = true; }
 
@@ -57,30 +76,28 @@ public sealed class ControlCenter : PanelPart
     float TileGap => 12 * S;
     float DeviceRow => 30 * S;
 
-    int OpenCount => pickerOpen switch { Audio.Flow.Render => speakers.Count, Audio.Flow.Capture => mics.Count, _ => 0 };
-    float SoundH => 108 * S + (pickerOpen == Audio.Flow.Render ? OpenCount * DeviceRow + 6 * S : 0);
-    float MicH => 108 * S + (pickerOpen == Audio.Flow.Capture ? OpenCount * DeviceRow + 6 * S : 0);
-    float DisplayH => DisplayRows().Select(r => r.Box.Bottom).DefaultIfEmpty(HintBox.Bottom).Max() - DisplayTile0.Y + 14 * S;
+    float ListFull(Audio.Flow flow) => (flow == Audio.Flow.Render ? speakers.Count : mics.Count) * DeviceRow + 6 * S;
+    float ListShown(Audio.Flow flow) => flow == Audio.Flow.Render ? soundList.Value : micList.Value;
+    float SoundH => 108 * S + soundList.Value;
+    float MicH => 108 * S + micList.Value;
+    float DisplayH => 144 * S + moreH.Value;
+    /// <summary>Opens upward (from the Dock): what opens goes above the button that opened it, else below.</summary>
+    bool Up => FromBottom;
 
     // This PC's battery (laptops) and each connected Bluetooth device, one row each.
     int BatteryRows => Math.Max(1, (Ctx.PcBattery is null ? 0 : 1) + Ctx.DeviceBatteries.Count);
     float BatteryH => 36 * S + BatteryRows * 28 * S + 8 * S;
 
-    protected override Box Content
-    {
-        get
-        {
-            height = SoundH + MicH + DisplayH + BatteryH + 44 * S + 4 * TileGap;
-            return Content0 with { H = height };
-        }
-    }
+    protected override Box Content => Content0 with { H = Height };
+    /// <summary>The panel's height now (nothing in it depends on where the panel is, so no frame-old value is needed).</summary>
+    float Height => SoundH + MicH + DisplayH + BatteryH + 44 * S + 4 * TileGap;
     protected override bool FromBottom => TopBar.OpensUp(Ctx);   // opens upward from the time in the Dock (or low on the screen)
-    float height;   // last frame's height: placing it above the Dock needs it, and the rows only depend on the top
     Box SoundTile => new(Content0.X, Content0.Y, W, SoundH);
     Box MicTile => new(Content0.X, SoundTile.Bottom + TileGap, W, MicH);
     // Display rows are laid out from the tile's top, which doesn't depend on its own height.
-    // Where it drops from the status block (its own height doesn't move it, so the rows can be laid out from here).
-    Box Content0 => TopBar.PanelSpot(Ctx, W, TopBar.OpensUp(Ctx) ? height : 0);
+    // Where it drops from the status block, or rises above it from the Dock: then its height now places it (12-13: last
+    // frame's height let what stays under the pointer drift a frame's growth, 4-5 px, while More opened upward).
+    Box Content0 => TopBar.PanelSpot(Ctx, W, TopBar.OpensUp(Ctx) ? Height : 0);
     Box DisplayTile0 => new(Content0.X, MicTile.Bottom + TileGap, W, 0);
     Box DisplayTile => DisplayTile0 with { H = DisplayH };
     Box BatteryTile => new(Content0.X, DisplayTile.Bottom + TileGap, W, BatteryH);
@@ -90,22 +107,65 @@ public sealed class ControlCenter : PanelPart
 
     Box MuteBox(Box tile) => new(tile.X + Pad, tile.Y + 34 * S, 40 * S, 40 * S);
     Box SliderBox(Box tile) => new(tile.X + Pad + 52 * S, tile.Y + 38 * S, tile.W - 2 * Pad - 52 * S, 32 * S);
-    Box PickerBox(Box tile) => new(tile.X + Pad, tile.Y + 82 * S, tile.W - 2 * Pad, 28 * S);
-    Box DeviceItemBox(Box tile, int i) => new(tile.X + Pad, tile.Y + 116 * S + i * DeviceRow, tile.W - 2 * Pad, DeviceRow - 2 * S);
+    // A tile's device list unrolls between its slider and its picker when the panel opens upward (the picker keeps its
+    // place on screen), under the picker when it drops down. The rows sit where they end up and are uncovered as it opens.
+    Box PickerBox(Box tile, Audio.Flow flow) => new(tile.X + Pad, tile.Y + 82 * S + (Up ? ListShown(flow) : 0), tile.W - 2 * Pad, 28 * S);
+    Box ListClip(Box tile, Audio.Flow flow) => new(tile.X, tile.Y + (Up ? 78 : 108) * S, tile.W, ListShown(flow));
+    Box DeviceItemBox(Box tile, Audio.Flow flow, int i)
+    {
+        float top = Up ? tile.Y + 78 * S + ListShown(flow) - ListFull(flow) + 2 * S : tile.Y + 116 * S;
+        return new(tile.X + Pad, top + i * DeviceRow, tile.W - 2 * Pad, DeviceRow - 2 * S);
+    }
 
-    Box BrightBox => new(DisplayTile0.X + Pad, DisplayTile0.Y + 34 * S, W - 2 * Pad, 32 * S);
+    // The display tile: More's rows open under its title when the panel opens upward (the slider, the colours and the
+    // line with More under them keep their place), under that line when it drops down.
+    float MoreShift => Up ? moreH.Value : 0;
+    Box BrightBox => new(DisplayTile0.X + Pad, DisplayTile0.Y + 34 * S + MoreShift, W - 2 * Pad, 32 * S);
     Box BrightTrack => new(BrightBox.X + 40 * S, BrightBox.Y, BrightBox.W - 40 * S, BrightBox.H);
-    Box MoreBox => new(DisplayTile0.Right - Pad - 72 * S, DisplayTile0.Y + 6 * S, 72 * S, 24 * S);
     // The colors switch (Mac | Windows) and Night Shift, side by side under the slider, and a
-    // line under them saying what the colors are now.
+    // line under them saying what the colors are now, with More at its end.
     Box PillBox(int i)
     {
         float w = (W - 2 * Pad - 8 * S) / 2;
-        return new(DisplayTile0.X + Pad + i * (w + 8 * S), DisplayTile0.Y + 76 * S, w, 32 * S);
+        return new(DisplayTile0.X + Pad + i * (w + 8 * S), DisplayTile0.Y + 76 * S + MoreShift, w, 32 * S);
     }
-    Box HintBox => new(DisplayTile0.X + Pad + 4 * S, PillBox(0).Bottom + 4 * S, W - 2 * Pad - 8 * S, 18 * S);
-    Box TabBox => new(DisplayTile0.X + Pad, DisplayTile0.Y + 142 * S, W - 2 * Pad, 28 * S);
-    Box ChannelBox => new(DisplayTile0.X + Pad, DisplayTile0.Y + 180 * S, W - 2 * Pad, 26 * S);
+    Box MoreBox => new(DisplayTile0.Right - Pad - 64 * S, PillBox(0).Bottom + 1 * S, 64 * S, 24 * S);
+    Box HintBox => new(DisplayTile0.X + Pad + 4 * S, PillBox(0).Bottom + 4 * S, W - 2 * Pad - 12 * S - MoreBox.W, 18 * S);
+    Box MoreClip => new(DisplayTile0.X, DisplayTile0.Y + (Up ? 30 : 130) * S, W, moreH.Value);
+    /// <summary>More's rows are drawn (open, opening or closing).</summary>
+    bool MoreShowing => more || moreH.Value > 0.5f;
+    /// <summary>More's full height: its rows and a gap.</summary>
+    float MoreFullH => MoreContentH(DisplayRows(0)) + 8 * S;
+    float MoreContentH(List<Row> rows) => MathF.Max(tab == 2 ? 38 * S + 26 * S : 28 * S, rows.Select(r => r.Box.Bottom).DefaultIfEmpty(0).Max());
+    /// <summary>Where the tabs are: their place when fully open, which doesn't move while More opens.</summary>
+    float TabsY => Up ? MoreClip.Bottom - MoreFullH + 2 * S : MoreClip.Y + 8 * S;
+    Box TabBox => new(DisplayTile0.X + Pad, TabsY, W - 2 * Pad, 28 * S);
+    Box ChannelBox => new(DisplayTile0.X + Pad, TabsY + 38 * S, W - 2 * Pad, 26 * S);
+
+    // A window that stays put while the panel is open, as tall as its content can get: More and the lists grow and shrink
+    // inside it. Resized and moved every frame, a window shows its old picture shifted for a frame (the edge folders'
+    // flicker, 12-11); the region follows the content at once.
+    public override Box Bounds
+    {
+        get
+        {
+            var c = Content;
+            float room = c.H - moreH.Value - soundList.Value - micList.Value + 380 * S + (Math.Max(speakers.Count, mics.Count) * DeviceRow + 6 * S);
+            var b = Up ? new Box(c.X, MathF.Min(c.Y, MathF.Max(c.Bottom - room, MathF.Min(c.Y, 0))), W, 0) : new Box(c.X, c.Y, W, 0);
+            b = Up ? b with { H = c.Bottom - b.Y } : b with { H = MathF.Max(c.H, MathF.Min(room, Ctx.Height - c.Y)) };
+            return b.Inflate(30 * S);
+        }
+    }
+    public override IEnumerable<Box> HitAreas
+    {
+        get
+        {
+            var c = Content;
+            var b = c.Inflate(30 * S);
+            return Up ? [new Box(b.X, b.Y, b.W, c.Bottom - b.Y)] : [new Box(b.X, c.Y, b.W, b.Bottom - c.Y)];
+        }
+    }
+    public override bool QuickRegion => true;
 
     /// <summary>Everything but brightness as on a Mac: neutral colors, the monitor at 6500K, True Tone on, Night Shift off.</summary>
     bool AtMacDefaults
@@ -123,12 +183,15 @@ public sealed class ControlCenter : PanelPart
     /// used; in a preset (6500K, as a Mac) the monitor's red, green and blue are its own; without NVIDIA
     /// there's no vibrance or hue; at the defaults there's nothing to restore.
     /// </summary>
-    List<Row> DisplayRows()
+    List<Row> DisplayRows() => DisplayRows(TabsY);
+
+    /// <summary>The rows laid out from the tabs at <paramref name="tabsY"/> (0: to measure them).</summary>
+    List<Row> DisplayRows(float tabsY)
     {
         var rows = new List<Row>();
-        if (!more) return rows;
+        if (!MoreShowing) return rows;
         var d = Ctx.Display;
-        float x = DisplayTile0.X + Pad, w = W - 2 * Pad, y = ChannelBox.Y;
+        float x = DisplayTile0.X + Pad, w = W - 2 * Pad, y = tabsY + 38 * S;
         Box Next(float h) { var b = new Box(x, y, w, h); y += h + 4 * S; return b; }
         void Restore() { if (!AtMacDefaults) rows.Add(new Row(RowKind.Button, Target.Reset, 0, Strings.ResetColor, Next(30 * S))); }
         switch (tab)
@@ -160,10 +223,10 @@ public sealed class ControlCenter : PanelPart
                     rows.Add(new Row(RowKind.Thin, Target.SdrSlider, 0, Strings.SdrBrightness, Next(28 * S), (nits - 80) / 400f, Text: $"{nits} nits"));
                 rows.Add(new Row(RowKind.Button, Target.WindowsSettings, 0, Strings.OpenDisplaySettings, Next(30 * S)));
                 break;
-            default:  // NVIDIA / GPU color table
+            default:  // the GPU's color table, NVIDIA's or AMD's vibrance and hue
                 y += 34 * S;   // under the channel selector
                 var color = Ctx.Config.Color;
-                bool nvidia = d?.HasNvidia == true;
+                bool nvidia = d?.HasVibrance == true;
                 if (!hdr.enabled)
                 {
                     rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 0, Strings.Brightness, Next(26 * S), color.Brightness[channel] / 100f, Text: $"{color.Brightness[channel]:0}%"));
@@ -172,7 +235,7 @@ public sealed class ControlCenter : PanelPart
                 }
                 if (nvidia)
                 {
-                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 3, Strings.Vibrance, Next(26 * S), color.Vibrance / 100f, Text: $"{color.Vibrance:0}%"));
+                    rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 3, d!.HasAmd ? Strings.Saturation : Strings.Vibrance, Next(26 * S), color.Vibrance / 100f, Text: $"{color.Vibrance:0}%"));
                     rows.Add(new Row(RowKind.Thin, Target.ColorSlider, 4, Strings.Hue, Next(26 * S), color.Hue / 359f, Text: $"{color.Hue:0}°"));
                 }
                 if (hdr.enabled) rows.Add(new Row(RowKind.Note, Target.None, 0, Strings.HdrNoGamma, Next(20 * S)));
@@ -190,6 +253,7 @@ public sealed class ControlCenter : PanelPart
     {
         pickerOpen = null;
         more = false;   // like macOS, the panel always opens on the simple view
+        moreH.Snap(0); soundList.Snap(0); micList.Snap(0); tipFade.Snap(0);
         ReadAudio(devices: true);
         ReadWindows();
         ReadNightLight();
@@ -258,7 +322,15 @@ public sealed class ControlCenter : PanelPart
             if (brightnessTimer > 0.5f) { brightnessTimer = 0; brightness.Refresh(); Dirty |= brightness.Value is not null; }
         }
         if (!IsOpen && colorDirty) { colorDirty = false; Ctx.Store.Save(); }
-        return moving;
+        soundList.Target = pickerOpen == Audio.Flow.Render ? ListFull(Audio.Flow.Render) : 0;
+        micList.Target = pickerOpen == Audio.Flow.Capture ? ListFull(Audio.Flow.Capture) : 0;
+        if (MoreShowing) moreH.Target = more ? MoreFullH : 0;   // a tab of another height eases to it too
+        var tip = TipText(drag.target != Target.None ? drag : hover) is null ? (Target.None, 0) : drag.target != Target.None ? drag : hover;
+        if (tip.Item1 != Target.None) tipFor = tip;
+        tipFade.Target = tip.Item1 != Target.None && IsOpen ? 1 : 0;
+        bool sliding = soundList.Step(dt) | micList.Step(dt) | moreH.Step(dt) | tipFade.Step(dt);
+        if (sliding) Dirty = true;
+        return moving | sliding;
     }
 
     public override void CollectGlass(List<GlassShape> shapes)
@@ -287,6 +359,65 @@ public sealed class ControlCenter : PanelPart
         var pw = PowerTile;
         if (hover.target == Target.Power) c.FillCircle(pw.CenterX, pw.CenterY, pw.W / 2, new Color4(1, 1, 1, 0.12f));
         Glyphs.Power(c, pw.CenterX, pw.CenterY, 18 * S, Ink.Primary, S);
+        DrawTip(c);
+    }
+
+    // ---------- what a control does, on hover (12-13: "show what it does on hover, like the apps' names") ----------
+
+    string? TipText((Target target, int index) h) => h.target switch
+    {
+        Target.SpeakerMute => speaker.muted ? Strings.TipUnmute : Strings.TipMute,
+        Target.SpeakerSlider => $"{Strings.TipVolume} {(speaker.muted ? 0 : speaker.volume) * 100:0}%",
+        Target.SpeakerPicker => Strings.TipSpeakerPicker,
+        Target.MicMute => mic.muted ? Strings.TipMicUnmute : Strings.TipMicMute,
+        Target.MicSlider => $"{Strings.TipMicVolume} {(mic.muted ? 0 : mic.volume) * 100:0}%",
+        Target.MicPicker => Strings.TipMicPicker,
+        Target.Brightness when Ctx.Brightness?.Value is float level => $"{Strings.TipBrightness} {level * 100:0}%",
+        Target.Look when nightOn is not null => h.index == 0 ? Strings.TipLookMac : Strings.TipLookWindows,
+        Target.NightShift when nightOn is not null => Strings.TipNightShift,
+        Target.More => more ? Strings.TipLess : Strings.TipMore,
+        Target.Tab => h.index switch { 0 => Strings.TipTabMonitor, 1 => Strings.TipTabWindows, _ => Strings.TipTabGpu },
+        Target.Power => Strings.TipPower,
+        _ => null,
+    };
+
+    Box? TargetBox((Target target, int index) h)
+    {
+        switch (h.target)
+        {
+            case Target.SpeakerMute: return MuteBox(SoundTile);
+            case Target.SpeakerSlider: return SliderBox(SoundTile);
+            case Target.SpeakerPicker: return PickerBox(SoundTile, Audio.Flow.Render);
+            case Target.MicMute: return MuteBox(MicTile);
+            case Target.MicSlider: return SliderBox(MicTile);
+            case Target.MicPicker: return PickerBox(MicTile, Audio.Flow.Capture);
+            case Target.Brightness: return BrightTrack;
+            case Target.NightShift: return PillBox(1);
+            case Target.More: return MoreBox;
+            case Target.Power: return PowerTile;
+            case Target.Look: { var b = PillBox(0); return h.index == 0 ? b with { W = b.W / 2 } : b with { X = b.X + b.W / 2, W = b.W / 2 }; }
+            case Target.Tab: { var t = TabBox; return t with { X = t.X + h.index * t.W / 3, W = t.W / 3 }; }
+            default: return null;
+        }
+    }
+
+    /// <summary>A small dark label above the control under the pointer (under it near the top), fading in and out.</summary>
+    void DrawTip(Canvas c)
+    {
+        if (tipFade.Value < 0.02f || TipText(tipFor) is not string text || TargetBox(tipFor) is not Box at) return;
+        float size = 12 * S, h = 26 * S, w = MathF.Min(c.Measure(text, size) + 22 * S, W - 8 * S);
+        var content = Content;
+        float x = Math.Clamp(at.CenterX - w / 2, content.X + 4 * S, content.Right - w - 4 * S);
+        float y = at.Y - h - 6 * S;
+        if (y < content.Y + 2 * S) y = at.Bottom + 6 * S;
+        float opacity = c.Opacity;
+        bool dark = c.DarkInk;
+        c.Opacity = opacity * tipFade.Value;
+        c.DarkInk = false;   // white on its own dark label, whatever the glass behind
+        c.FillRoundRect(x, y, w, h, h / 2, new Color4(0.08f, 0.08f, 0.1f, 0.88f));
+        c.Text(text, x + 8 * S, y, w - 16 * S, h, size, new Color4(1, 1, 1, 1), align: TextAlignment.Center);
+        c.DarkInk = dark;
+        c.Opacity = opacity;
     }
 
     void DrawAudioTile(Canvas c, Box tile, string title, (float volume, bool muted) state, List<AudioDevice> devices, string? currentId, Audio.Flow flow)
@@ -302,15 +433,22 @@ public sealed class ControlCenter : PanelPart
 
         string name = devices.FirstOrDefault(d => d.Id == currentId)?.Name ?? (devices.Count == 0 ? Strings.NoDevice : devices[0].Name);
         bool open = pickerOpen == flow;
-        Widgets.PickerRow(c, PickerBox(tile), name, open, hover.target == (isSpeaker ? Target.SpeakerPicker : Target.MicPicker), S);
-        if (!open) return;
+        Widgets.PickerRow(c, PickerBox(tile, flow), name, open, hover.target == (isSpeaker ? Target.SpeakerPicker : Target.MicPicker), S);
+        float shown = ListShown(flow);
+        if (shown < 0.5f) return;
+        var clip = ListClip(tile, flow);
+        c.Context.PushAxisAlignedClip(new Vortice.RawRectF(clip.X, clip.Y, clip.Right, clip.Bottom), AntialiasMode.Aliased);
+        float opacity = c.Opacity;
+        c.Opacity = opacity * Math.Clamp(shown / ListFull(flow), 0, 1);
         for (int i = 0; i < devices.Count; i++)
         {
-            var b = DeviceItemBox(tile, i);
-            if (hover.target == Target.DeviceItem && hover.index == i) c.FillRoundRect(b.X, b.Y, b.W, b.H, 10 * S, Ink.Hover);
+            var b = DeviceItemBox(tile, flow, i);
+            if (open && hover.target == Target.DeviceItem && hover.index == i) c.FillRoundRect(b.X, b.Y, b.W, b.H, 10 * S, Ink.Hover);
             if (devices[i].Id == currentId) Glyphs.Check(c, b.X + 14 * S, b.CenterY, 10 * S, Ink.Primary, S);
             c.Text(devices[i].Name, b.X + 30 * S, b.Y, b.W - 36 * S, b.H, 12.5f * S, Ink.Primary);
         }
+        c.Opacity = opacity;
+        c.Context.PopAxisAlignedClip();
     }
 
     void DrawDisplayTile(Canvas c)
@@ -318,7 +456,7 @@ public sealed class ControlCenter : PanelPart
         var tile = DisplayTile;
         var d = Ctx.Display;
         string title = more && d?.MonitorName is { Length: > 0 } monitorName ? $"{Strings.Display} · {monitorName}" : Strings.Display;
-        c.Text(title, tile.X + Pad, tile.Y + Pad - 4 * S, tile.W - 2 * Pad - MoreBox.W, 20 * S, 12 * S, Ink.Secondary, FontWeight.SemiBold);
+        c.Text(title, tile.X + Pad, tile.Y + Pad - 4 * S, tile.W - 2 * Pad, 20 * S, 12 * S, Ink.Secondary, FontWeight.SemiBold);
 
         var moreBox = MoreBox;
         if (hover.target == Target.More) c.FillRoundRect(moreBox.X, moreBox.Y, moreBox.W, moreBox.H, moreBox.H / 2, Ink.Hover);
@@ -341,10 +479,20 @@ public sealed class ControlCenter : PanelPart
         var hb = HintBox;
         c.Text(hint, hb.X, hb.Y, hb.W, hb.H, 11 * S, Ink.Secondary);
 
-        if (!more) return;
-        Widgets.Segmented(c, TabBox, [Strings.TabMonitor, Strings.TabWindows, Strings.TabNvidia], tab, S);
+        if (!MoreShowing) return;
+        var mc = MoreClip;
+        c.Context.PushAxisAlignedClip(new Vortice.RawRectF(mc.X, mc.Y, mc.Right, mc.Bottom), AntialiasMode.Aliased);
+        float opacity = c.Opacity;
+        c.Opacity = opacity * Math.Clamp(moreH.Value / MathF.Max(1, MoreFullH), 0, 1);
+        Widgets.Segmented(c, TabBox, [Strings.TabMonitor, Strings.TabWindows, d?.GpuMaker ?? Strings.TabGpu], tab, S);
         if (tab == 2) Widgets.Segmented(c, ChannelBox, [Strings.ChannelAll, Strings.ChannelRed, Strings.ChannelGreen, Strings.ChannelBlue], channel, S);
+        DrawRows(c);
+        c.Opacity = opacity;
+        c.Context.PopAxisAlignedClip();
+    }
 
+    void DrawRows(Canvas c)
+    {
         foreach (var r in DisplayRows())
         {
             bool hot = hover.target == r.Target && hover.index == r.Index;
@@ -437,21 +585,23 @@ public sealed class ControlCenter : PanelPart
     {
         if (MuteBox(SoundTile).Contains(p)) return (Target.SpeakerMute, 0);
         if (SliderBox(SoundTile).Contains(p)) return (Target.SpeakerSlider, 0);
-        if (PickerBox(SoundTile).Contains(p)) return (Target.SpeakerPicker, 0);
+        if (PickerBox(SoundTile, Audio.Flow.Render).Contains(p)) return (Target.SpeakerPicker, 0);
         if (MuteBox(MicTile).Contains(p)) return (Target.MicMute, 0);
         if (SliderBox(MicTile).Contains(p)) return (Target.MicSlider, 0);
-        if (PickerBox(MicTile).Contains(p)) return (Target.MicPicker, 0);
+        if (PickerBox(MicTile, Audio.Flow.Capture).Contains(p)) return (Target.MicPicker, 0);
         if (pickerOpen is Audio.Flow flow)
         {
             var tile = flow == Audio.Flow.Render ? SoundTile : MicTile;
-            for (int i = 0; i < OpenCount; i++)
-                if (DeviceItemBox(tile, i).Contains(p)) return (Target.DeviceItem, i);
+            var clip = ListClip(tile, flow);
+            int count = flow == Audio.Flow.Render ? speakers.Count : mics.Count;
+            for (int i = 0; i < count; i++)
+                if (DeviceItemBox(tile, flow, i) is var b && b.Contains(p) && clip.Contains(p)) return (Target.DeviceItem, i);
         }
         if (MoreBox.Contains(p)) return (Target.More, 0);
         if (Ctx.Brightness?.Value is not null && BrightTrack.Inflate(4 * S).Contains(p)) return (Target.Brightness, 0);
         if (nightOn is not null && PillBox(0).Contains(p)) return (Target.Look, p.X < PillBox(0).CenterX ? 0 : 1);
         if (nightOn is not null && PillBox(1).Contains(p)) return (Target.NightShift, 0);
-        if (more)
+        if (more && MoreClip.Contains(p))
         {
             if (TabBox.Contains(p)) return (Target.Tab, Math.Clamp((int)((p.X - TabBox.X) / (TabBox.W / 3)), 0, 2));
             if (tab == 2 && ChannelBox.Contains(p)) return (Target.Channel, Math.Clamp((int)((p.X - ChannelBox.X) / (ChannelBox.W / 4)), 0, 3));

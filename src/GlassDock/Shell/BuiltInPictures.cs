@@ -3,15 +3,15 @@ using GlassDock.Graphics;
 namespace GlassDock.Shell;
 
 /// <summary>
-/// Pictures built into this copy of the program from the Textures folder (a photo for the ice, one
-/// for the aquarium): the folder is not part of the public source, so a copy built without them
-/// draws those things by code instead. Each is read once.
+/// Pictures built into this copy of the program (the ground under the animals, from the Sprites
+/// folder): the folder is not part of the public source, so a copy built without them draws
+/// those things by code instead. Each is read once.
 /// </summary>
 public static class BuiltInPictures
 {
     static readonly Dictionary<string, Pixels?> loaded = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The picture at <paramref name="path"/> (e.g. "Textures/ice.png"), or null when it wasn't built in.</summary>
+    /// <summary>The picture at <paramref name="path"/> (e.g. "Sprites/ground/left.png"), or null when it wasn't built in.</summary>
     public static Pixels? Get(string path)
     {
         lock (loaded)
@@ -20,11 +20,6 @@ public static class BuiltInPictures
             return loaded[path] = Load(path);
         }
     }
-
-    /// <summary>The built-in pictures whose path starts with <paramref name="prefix"/> (e.g. "Dave/fish/"), in order.</summary>
-    public static IEnumerable<string> Names(string prefix) =>
-        typeof(BuiltInPictures).Assembly.GetManifestResourceNames().Select(n => n.Replace('\\', '/'))
-            .Where(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase);
 
     static Pixels? Load(string path)
     {

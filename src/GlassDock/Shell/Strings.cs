@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using GlassDock.Core;
 
 namespace GlassDock.Shell;
@@ -15,6 +15,8 @@ public static partial class Strings
     /// <summary>"auto", "zh" or "en", from the settings; read at start (changing it starts GlassDock again).</summary>
     public static string Language { get; set; } = "auto";
     static readonly bool windowsChinese = (GetUserDefaultUILanguage() & 0x3FF) == 0x04;
+    /// <summary>Windows itself is in Chinese.</summary>
+    public static bool WindowsChinese => windowsChinese;
     /// <summary>Whether the Chinese language pack is built in.</summary>
     public static bool HasChinese => Pack.Count > 0;
     public static bool Chinese => HasChinese && (Language == "zh" || Language == "auto" && windowsChinese);
@@ -58,6 +60,8 @@ public static partial class Strings
         : (t.Hour % 12 == 0 ? 12 : t.Hour % 12) + t.ToString(":mm") + (t.Hour < 12 ? " AM" : " PM");
     public static string Weekday(DayOfWeek d) => Chinese ? Z("WeekPrefix") + WeekZh[(int)d] : WeekEn[(int)d];
     public static string Time24(DateTime t) => t.ToString("HH:mm");
+    /// <summary>A weekday as a calendar column's head: one character, or "Mo".</summary>
+    public static string WeekdayLetter(DayOfWeek d) => Chinese ? WeekZh[(int)d] : WeekEn[(int)d][..2];
     /// <summary>Just the time ("13:28"), for the status block and the big clock in All apps.</summary>
     public static string TimeOnly(DateTime t) => Time(t);
     /// <summary>The date in words, e.g. "Thursday, November 26".</summary>
@@ -154,7 +158,26 @@ public static partial class Strings
     public static string MonitorBrightness => T("MonitorBrightness", "Screen brightness");
     public static string TabMonitor => T("TabMonitor", "Monitor");
     public static string TabWindows => "Windows";
-    public static string TabNvidia => "NVIDIA";
+    public static string TabGpu => T("TabGpu", "GPU");
+    public static string Saturation => T("Saturation", "Saturation");
+    public static string TipMute => T("TipMute", "Mute");
+    public static string TipUnmute => T("TipUnmute", "Unmute");
+    public static string TipVolume => T("TipVolume", "Volume");
+    public static string TipSpeakerPicker => T("TipSpeakerPicker", "Where the sound plays");
+    public static string TipMicMute => T("TipMicMute", "Mute the microphone");
+    public static string TipMicUnmute => T("TipMicUnmute", "Unmute the microphone");
+    public static string TipMicVolume => T("TipMicVolume", "Microphone volume");
+    public static string TipMicPicker => T("TipMicPicker", "Which microphone");
+    public static string TipBrightness => T("TipBrightness", "Brightness");
+    public static string TipLookMac => T("TipLookMac", "A Mac's colours: white a little warm");
+    public static string TipLookWindows => T("TipLookWindows", "Windows' own colours, untouched");
+    public static string TipNightShift => T("TipNightShift", "Night Shift: a warmer screen for the evening");
+    public static string TipMore => T("TipMore", "More: the monitor, HDR, the graphics card");
+    public static string TipLess => T("TipLess", "Hide the extra settings");
+    public static string TipTabMonitor => T("TipTabMonitor", "The monitor's own settings, as its buttons");
+    public static string TipTabWindows => T("TipTabWindows", "HDR and SDR brightness");
+    public static string TipTabGpu => T("TipTabGpu", "The graphics card's colours");
+    public static string TipPower => T("TipPower", "Lock, sleep, sign out, restart, shut down");
     public static string GainRed => T("GainRed", "Red gain");
     public static string GainGreen => T("GainGreen", "Green gain");
     public static string GainBlue => T("GainBlue", "Blue gain");
@@ -164,7 +187,7 @@ public static partial class Strings
     public static string SdrBrightness => T("SdrBrightness", "SDR brightness");
     public static string OpenDisplaySettings => T("OpenDisplaySettings", "Open Windows display settings");
     public static string NoDdc => T("NoDdc", "This display doesn't allow brightness control");
-    public static string NoNvidia => T("NoNvidia", "Needs an NVIDIA GPU");
+    public static string NoNvidia => T("NoNvidia", "Needs an NVIDIA or AMD GPU");
     public static string GammaLimited => T("GammaLimited", "Windows limited this adjustment");
 
     // ---- system monitor ----
@@ -176,6 +199,10 @@ public static partial class Strings
     public static string OfTotal(string used, string total) => T("OfTotal", $"{used} of {total}", used, total);
     public static string FreeOf(string total) => T("FreeOf", $"free of {total}", total);
     public static string Vram => T("Vram", "VRAM");
+    public static string CpuPrograms => T("CpuPrograms", "Programs using the CPU");
+    public static string GpuPrograms => T("GpuPrograms", "Programs using the GPU");
+    public static string NothingBusy => T("NothingBusy", "Nothing busy");
+    public static string HighUse => T("HighUse", "High use");
 
     /// <summary>Start-menu entries in the user's language that are not apps (uninstallers, help files).</summary>
     public static string[] CatalogNoiseWords => HasChinese ? Z("CatalogNoise").Split('|') : [];
@@ -191,11 +218,14 @@ public static partial class Strings
     public static string AllApps => T("AllApps", "All apps");
     public static string TaskView => T("TaskView", "Task view");
     public static string Quit => T("Quit", "Quit GlassDock");
+    // Asked before the first start, so in both languages at once.
+    public static string PickLanguage => Z("PickLanguage") + " / Choose your language";
+    public static string PickLanguageHint => Z("PickLanguageHint") + "\nYou can change it later in Settings, General, Language.";
     // The first start on a PC: where everything is, for someone with no one around to explain it.
     public static string WelcomeTitle => T("WelcomeTitle", "Welcome to GlassDock");
     public static string WelcomeText => T("WelcomeText",
         "GlassDock is running: the Dock is at the bottom of the screen, the menu bar at the top.\n\n" +
-        "• The Windows taskbar is hidden for now, and the desktop's icons went into folders in the Dock (rest the pointer on one to open it).\n\n" +
+        "• The Windows taskbar is hidden for now, and the desktop's icons went into the coloured cards at the left edge of the screen, sorted by type (point at a card to open it; a file you just made is first in its card, with a red dot).\n\n" +
         "• The programs from the notification area (chat apps, Steam…) are behind the ^ on the right of the Dock: click to open, right-click for their own menu.\n\n" +
         "• Right-click an empty part of the Dock → \"GlassDock settings…\" to change its look, switch things on and off, or start it with Windows.\n\n" +
         "• The same menu has \"Quit GlassDock\": the taskbar and the desktop icons come back at once.");
@@ -233,6 +263,7 @@ public static partial class Strings
     public static string SetIslandHome => T("SetIslandHome", "Island position");
     public static string SetIslandHomeHint => T("SetIslandHomeHint", "Drag the island with the mouse to move it");
     public static string IslandToCenter => T("IslandToCenter", "Back to center");
+    public static string IslandOff => T("IslandOff", "Turn off the island");
     public static string GlassDockSettings => T("GlassDockSettings", "GlassDock settings");
     public static string SecSystem => T("SecSystem", "System");
     public static string SecAbout => T("SecAbout", "About");
@@ -247,6 +278,10 @@ public static partial class Strings
     public static string SetMagnifyRange => T("SetMagnifyRange", "How many neighbours grow too");
     public static string SetGap => T("SetGap", "Space between icons");
     public static string SetBottom => T("SetBottom", "Dock distance from the screen bottom");
+    public static string SetAutoHide => T("SetAutoHide", "Hide the Dock automatically");
+    public static string SetAutoHideHint => T("SetAutoHideHint", "It falls off the screen once the pointer leaves it; touch the bottom edge under it to bring it back");
+    public static string AutoHideOn => T("AutoHideOn", "Turn hiding on");
+    public static string AutoHideOff => T("AutoHideOff", "Turn hiding off");
     public static string SetLabels => T("SetLabels", "Show the app name under the pointer");
     public static string SetSystemIcons => T("SetSystemIcons", "Show Start / All apps / Task view");
     public static string BatteryTitle => T("BatteryTitle", "Battery");
@@ -257,8 +292,6 @@ public static partial class Strings
     public static string DeviceConnected(string name, int? percent) => percent is int p ? T("DeviceConnected.1", $"{name} connected · {p}%", name, p) : T("DeviceConnected.2", $"{name} connected", name);
     public static string NoWindows => T("NoWindows", "No open windows");
     public static string DockControl => T("DockControl", "Dock controls");
-    public static string SetTankHeight => T("SetTankHeight", "Aquarium height");
-    public static string SetTankHeightHint => T("SetTankHeightHint", "How far the aquarium reaches up above the Dock");
     public static string SetDockWidth => T("SetDockWidth", "Dock width");
     public static string SetDockWidthHint => T("SetDockWidthHint", "At least wide enough for its icons");
     public static string SetDockTall => T("SetDockTall", "Dock height");
@@ -315,6 +348,7 @@ public static partial class Strings
     public static string SetTrayLine => T("SetTrayLine", "Tray in the Dock");
     public static string SetTrayLineHint => T("SetTrayLineHint", "The ^ right of the line opens the tray");
     public static string TrayHideOne => T("TrayHideOne", "Don't show in the tray");
+    public static string QuitApp => T("QuitApp", "Quit");
     public static string TrayRestore => T("TrayRestore", "Bring back hidden tray programs");
     public static string TrayTitle => T("TrayTitle", "Tray");
     public static string TrayEmpty => T("TrayEmpty", "Nothing here yet. Drop files, folders or apps on the Dock to keep them here");
@@ -325,7 +359,7 @@ public static partial class Strings
     public static string DockSettings => T("DockSettings", "Dock settings…");
     public static string DockToBottom => T("DockToBottom", "Put the Dock back at the bottom");
     public static string SetIsland => T("SetIsland", "Show the Dynamic Island");
-    public static string SetIslandHint => T("SetIslandHint", "Off by default; on: a glass ball at the top");
+    public static string SetIslandHint => T("SetIslandHint", "A glass ball at the top; right-click it to turn it off");
     public static string SecDesktop => T("SecDesktop", "Desktop");
     public static string SetDesktopGroups => T("SetDesktopGroups", "Group desktop files");
     public static string SetDesktopGroupsHint => T("SetDesktopGroupsHint", "Desktop files sorted into folders by type");
@@ -333,20 +367,50 @@ public static partial class Strings
     public static string SetHideIconsHint => T("SetHideIconsHint", "A clean desktop; back when GlassDock quits");
     public static string SetHoverOpen => T("SetHoverOpen", "Rest time to open");
     public static string SetHoverOpenHint => T("SetHoverOpenHint", "Rest this long and the folder opens and stays");
-    public static string SetLevels => T("SetLevels", "Levels shown");
-    public static string SetLevelsHint => T("SetLevelsHint", "e.g. 3; opening one more hides the top one");
-    public static string SetDesktopHome => T("SetDesktopHome", "Folder position");
-    public static string SetDesktopHomeHint => T("SetDesktopHomeHint", "On the desktop: drag a folder to move them");
-    public static string DesktopToCorner => T("DesktopToCorner", "Back to the top left");
+    public static string SetLevels => T("SetLevels", "Folders open at once");
+    public static string SetLevelsHint => T("SetLevelsHint", "e.g. 3; opening one more folds the first one away");
+    public static string SetEdge => T("SetEdge", "Which edge");
+    public static string SetEdgeHint => T("SetEdgeHint", "Or drag the tabs there by the handle under them");
+    public static string[] EdgeNames => [T("EdgeNames.1", "Left"), T("EdgeNames.2", "Right"), T("EdgeNames.3", "Top"), T("EdgeNames.4", "Bottom")];
+    public static string SetShowTabs => T("SetShowTabs", "Tabs showing");
+    public static string SetShowTabsHint => T("SetShowTabsHint", "Off: just a thin bar, the tabs come out when the pointer reaches it");
+    public static string TabsShow => T("TabsShow", "Coloured tabs showing");
+    public static string TabsTuck => T("TabsTuck", "All tucked away (out when reached)");
+    public static string NewFolderName => T("NewFolderName", "New folder");
+    public static string NewOwnFolder => T("NewOwnFolder", "New folder of your own");
+    public static string RenameFolder => T("RenameFolder", "Rename");
+    public static string RenameOwnFolder => T("RenameOwnFolder", "Rename this card");
+    public static string RecolorFolder => T("RecolorFolder", "Another colour");
+    public static string DeleteOwnFolder => T("DeleteOwnFolder", "Remove this card (its files go back to being sorted)");
+    public static string PutInFolder(string name) => T("PutInFolder", $"Put in “{name}”", name);
+    public static string TakeOutOfFolder => T("TakeOutOfFolder", "Take out, back to being sorted");
+    public static string DropFilesHere => T("DropFilesHere", "Drag files here");
+    // a file's or folder's right-click menu, in Windows' own words
+    public static string OpenWith => T("OpenWith", "Open with…");
+    public static string CutFile => T("CutFile", "Cut");
+    public static string CopyFile => T("CopyFile", "Copy");
+    public static string PasteFile => T("PasteFile", "Paste");
+    public static string CopyFilePath => T("CopyFilePath", "Copy as path");
+    public static string MakeShortcut => T("MakeShortcut", "Create shortcut");
+    public static string DeleteFile => T("DeleteFile", "Delete");
+    public static string FileProperties => T("FileProperties", "Properties");
+    public static string MoreOptions => T("MoreOptions", "Show more options");
+    public static string NewFolderHere => T("NewFolderHere", "New folder");
+    public static string NewTextFile => T("NewTextFile", "New text document");
+    public static string NewTextName => T("NewTextName", "New Text Document");
+    public static string CannotMake => T("CannotMake", "Couldn't make it there");
+    public static string FileGone(string name) => T("FileGone", $"“{name}” isn't there any more", name);
+    public static string ExtensionChanges => T("ExtensionChanges", "If you change a file name's extension, the file might become unusable.\n\nChange it anyway?");
+    public static string TaskManager => T("TaskManager", "Task Manager");
     public static string DesktopEmpty => T("DesktopEmpty", "Empty");
     public static string DesktopMore(int n) => T("DesktopMore", $"{n} more…", n);
     public static string OpenInExplorer => T("OpenInExplorer", "Open in File Explorer");
     public static string FoldersToDock => T("FoldersToDock", "Put the folders in the Dock");
-    public static string FoldersToDesktop => T("FoldersToDesktop", "Put the folders on the desktop");
+    public static string FoldersToDesktop => T("FoldersToDesktop", "Put the folders on the screen's edge");
     public static string DesktopSettings => T("DesktopSettings", "Desktop settings…");
     public static string SetFolderPlace => T("SetFolderPlace", "Where the folders go");
-    public static string SetFolderPlaceHint => T("SetFolderPlaceHint", "A section of the Dock, or the desktop's top left");
-    public static string[] FolderPlaces => [T("FolderPlaces.1", "Dock"), T("FolderPlaces.2", "Desktop")];
+    public static string SetFolderPlaceHint => T("SetFolderPlaceHint", "Coloured tabs on an edge of the screen, or a section of the Dock");
+    public static string[] FolderPlaces => [T("FolderPlaces.1", "Screen edge"), T("FolderPlaces.2", "Dock")];
     public static string SetStatusPlace => T("SetStatusPlace", "Where the time and CPU go");
     public static string SetStatusPlaceHint => T("SetStatusPlaceHint", "Time, CPU and Control Center: Dock or anywhere");
     public static string[] StatusPlaces => [T("StatusPlaces.1", "Dock"), T("StatusPlaces.2", "Anywhere")];
@@ -358,8 +422,8 @@ public static partial class Strings
     public static string StatsHide => T("StatsHide", "Hide CPU / GPU");
     public static string StatsShow => T("StatsShow", "Show CPU / GPU");
     public static string SetDockStyle => T("SetDockStyle", "Dock style");
-    public static string SetDockStyleHint => T("SetDockStyleHint", "Each its own look: just the icons, a glass slab, a line, snow, soft buttons, a fish tank");
-    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Plain", "Glass", "Line", "Ice", "Soft", "Aquarium"];
+    public static string SetDockStyleHint => T("SetDockStyleHint", "Each its own look: just the icons, a glass slab, a line, snow, soft buttons");
+    public static string[] DockStyleNames => Chinese ? Z("DockStyleNames").Split('|') : ["Plain", "Glass", "Line", "Ice", "Soft"];
     public static string NewLauncher => T("NewLauncher", "New one-click launch…");
     public static string LauncherOpenAll => T("LauncherOpenAll", "Open them all");
     public static string LauncherChooseApps => T("LauncherChooseApps", "Choose apps…");
@@ -391,6 +455,7 @@ public static partial class Strings
     public static string SetAutostartHint => T("SetAutostartHint", "Opens GlassDock when you sign in");
     public static string SetRunAsAdmin => T("SetRunAsAdmin", "Run as administrator");
     public static string AdminBadge => T("AdminBadge", "Admin");
+    public static string AdminSwitchFailed => T("AdminSwitchFailed", "It runs as administrator: turn on Run as administrator to switch to it");
     public static string SetRunAsAdminHint => T("SetRunAsAdminHint", "To control apps that run as administrator (e.g. games); Windows asks once");
     public static string OpenFolder => T("OpenFolder", "Open log folder");
     // The Settings window's pages and headings.

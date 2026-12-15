@@ -42,6 +42,9 @@ public sealed class DesktopCapture : IDisposable
         throw new InvalidOperationException("The monitor is not driven by the GPU this device runs on.");
     }
 
+    /// <summary>Waits for this monitor's next refresh (the host's loop, between an animal's pictures).</summary>
+    public void WaitForVBlank() => output.WaitForVBlank();
+
     void Start()
     {
         duplication?.Dispose();

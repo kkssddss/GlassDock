@@ -128,20 +128,25 @@ public sealed class SettingsWindow : ShellPart
     };
 
     /// <summary>
-    /// The desktop's folders: where they are and how they open only while they're on; moving them back to
-    /// the top left only while they're on the desktop (not in the Dock), and only once they've been moved.
+    /// The desktop's folders: where they are (an edge of the screen, and how they rest there, or the Dock) and how
+    /// they open, only while they're on.
     /// </summary>
     List<Row> DesktopRows()
     {
         var d = C.Desktop;
+        string[] edges = ["left", "right", "top", "bottom"];
         var rows = new List<Row> { new ToggleRow(Strings.SetDesktopGroups, Strings.SetDesktopGroupsHint, () => d.Enabled, v => d.Enabled = v) };
         if (d.Enabled)
         {
-            rows.Add(new ChoiceRow(Strings.SetFolderPlace, Strings.SetFolderPlaceHint, Strings.FolderPlaces, () => d.Place == "desktop" ? 1 : 0, i => d.Place = i == 1 ? "desktop" : "dock"));
-            if (d.Place == "desktop")
-                rows.Add(new ButtonRow(Strings.SetDesktopHome, Strings.SetDesktopHomeHint, Strings.DesktopToCorner, () => { d.X = 0; d.Y = 0; Changed(true); }, () => d.X != 0 || d.Y != 0));
-            rows.Add(new SliderRow(Strings.SetHoverOpen, Strings.SetHoverOpenHint, 0.2f, 2, () => d.HoverSeconds, v => d.HoverSeconds = Snap(v, 0.1f), v => $"{v:0.0} s"));
-            rows.Add(new SliderRow(Strings.SetLevels, Strings.SetLevelsHint, 2, 5, () => d.Levels, v => d.Levels = (int)MathF.Round(v), v => $"{MathF.Round(v):0}"));
+            rows.Add(new ChoiceRow(Strings.SetFolderPlace, Strings.SetFolderPlaceHint, Strings.FolderPlaces, () => d.Place == "dock" ? 1 : 0, i => d.Place = i == 1 ? "dock" : "edge"));
+            if (d.Place != "dock")
+            {
+                rows.Add(new ChoiceRow(Strings.SetEdge, Strings.SetEdgeHint, Strings.EdgeNames, () => Math.Max(0, Array.IndexOf(edges, d.Edge)), i => d.Edge = edges[i]));
+                rows.Add(new ToggleRow(Strings.SetShowTabs, Strings.SetShowTabsHint, () => d.ShowTabs, v => d.ShowTabs = v));
+            }
+            // At the edge a card opens the moment the pointer is on it; only the Dock's folders wait.
+            else rows.Add(new SliderRow(Strings.SetHoverOpen, Strings.SetHoverOpenHint, 0.2f, 2, () => d.HoverSeconds, v => d.HoverSeconds = Snap(v, 0.1f), v => $"{v:0.0} s"));
+            rows.Add(new SliderRow(Strings.SetLevels, Strings.SetLevelsHint, 2, 6, () => d.Levels, v => d.Levels = (int)MathF.Round(v), v => $"{MathF.Round(v):0}"));
         }
         rows.Add(new ToggleRow(Strings.SetHideIcons, Strings.SetHideIconsHint, () => d.HideIcons, v => d.HideIcons = v));
         return rows;
@@ -149,7 +154,7 @@ public sealed class SettingsWindow : ShellPart
 
     /// <summary>
     /// Everything about the Dock on one page: its style (and only what the chosen style has of its own: the
-    /// line's distance, the tank's height, the glass's clarity and reflections, the animals), then its size
+    /// line's distance, the glass's clarity and reflections, the animals), then its size
     /// and place, then what's in it.
     /// </summary>
     List<Row> DockRows()
@@ -166,9 +171,6 @@ public sealed class SettingsWindow : ShellPart
             case "line":
                 rows.Add(new SliderRow(Strings.SetShelfGap, Strings.SetShelfGapHint, 0, 80, () => d.ShelfGap, v => d.ShelfGap = v, v => $"{v:0} px"));
                 break;
-            case "aquarium":
-                rows.Add(new SliderRow(Strings.SetTankHeight, Strings.SetTankHeightHint, 0, 240, () => d.TankHeight, v => d.TankHeight = v, v => $"{v:0} px"));
-                break;
             case "soft":
                 rows.Add(new ChoiceRow(Strings.SetSoftBar, Strings.SetSoftBarHint, Strings.SoftBarNames, () => d.SoftBar ? 0 : 1, i => d.SoftBar = i == 0));
                 rows.Add(new ChoiceRow(Strings.SetSoftTone, Strings.SetSoftToneHint, Strings.SoftTones, () => SoftUI.ToneIndex(d.SoftTone), i => d.SoftTone = SoftUI.Tones[i]));
@@ -183,14 +185,11 @@ public sealed class SettingsWindow : ShellPart
             rows.Add(new SliderRow(Strings.SetClarity, Strings.SetClarityHint, 0, 1, () => C.Appearance.Clarity, v => C.Appearance.Clarity = v, v => $"{v * 100:0}%"));
             rows.Add(new SliderRow(Strings.SetReflection, Strings.SetReflectionHint, 0, 2.5f, () => C.Appearance.Reflection, v => C.Appearance.Reflection = v, v => $"{v:0.00}"));
         }
-        if (d.Style != "aquarium")   // the animals don't live in the aquarium
+        rows.Add(new ChoiceRow(Strings.SetCritter, Strings.SetCritterHint, Strings.CritterNames, () => Math.Max(0, Array.IndexOf(Critters, d.Critter)), i => { d.Critter = Critters[i]; Dirty = true; }));
+        if (d.Critter != "none")
         {
-            rows.Add(new ChoiceRow(Strings.SetCritter, Strings.SetCritterHint, Strings.CritterNames, () => Math.Max(0, Array.IndexOf(Critters, d.Critter)), i => { d.Critter = Critters[i]; Dirty = true; }));
-            if (d.Critter != "none")
-            {
-                rows.Add(new ChoiceRow(Strings.SetCritterAction, Strings.SetCritterActionHint, Strings.CritterActionNames, () => Math.Max(0, Array.IndexOf(CritterActions, d.CritterAction)), i => d.CritterAction = CritterActions[i]));
-                rows.Add(new SliderRow(Strings.SetCritterSize, Strings.SetCritterSizeHint, 40, 150, () => d.CritterSize, v => d.CritterSize = v, v => $"{v:0}%"));
-            }
+            rows.Add(new ChoiceRow(Strings.SetCritterAction, Strings.SetCritterActionHint, Strings.CritterActionNames, () => Math.Max(0, Array.IndexOf(CritterActions, d.CritterAction)), i => d.CritterAction = CritterActions[i]));
+            rows.Add(new SliderRow(Strings.SetCritterSize, Strings.SetCritterSizeHint, 40, 150, () => d.CritterSize, v => d.CritterSize = v, v => $"{v:0}%"));
         }
         rows.AddRange(TextRows(d));
         rows.AddRange(
@@ -203,6 +202,7 @@ public sealed class SettingsWindow : ShellPart
             .. SizeRows(d),
             // Up to the top of the screen; past a little way up the Dock floats over windows instead of keeping room.
             new SliderRow(Strings.SetBottom, Strings.SetBottomHint, 0, MathF.Max(120, MathF.Floor(Ctx.Height / S - 150)), () => d.BottomMargin, v => d.BottomMargin = v, v => $"{v:0} px"),
+            new ToggleRow(Strings.SetAutoHide, Strings.SetAutoHideHint, () => d.AutoHide, v => d.AutoHide = v),
             new HeaderRow(Strings.HeadIcons),
             new ToggleRow(Strings.SetSystemIcons, Strings.SetSystemIconsHint, () => d.SystemIcons, v => d.SystemIcons = v),
             new ToggleRow(Strings.SetLabels, Strings.SetLabelsHint, () => d.Labels, v => d.Labels = v),

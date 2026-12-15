@@ -11,7 +11,7 @@ namespace GlassDock.SystemInfo;
 ///   2. Windows: HDR, SDR content brightness, Night light (see <see cref="WindowsDisplay"/>).
 ///   3. The GPU: a per-channel color table (brightness / contrast / gamma, what the
 ///      NVIDIA Control Panel's "desktop color settings" change) plus NVIDIA's
-///      digital vibrance and hue through NVAPI.
+///      digital vibrance and hue through NVAPI, or AMD's saturation and hue through ADL.
 /// DDC/CI is slow (tens of ms per call), so it runs on its own worker thread.
 /// </summary>
 public sealed class DisplayControl : IDisposable
@@ -36,12 +36,18 @@ public sealed class DisplayControl : IDisposable
     /// <summary>The monitor's color temperature preset (raw MCCS value), or null when it doesn't say.</summary>
     public int? ColorPreset => colorPreset >= 0 ? colorPreset : null;
 
-    /// <summary>The monitor's own name, e.g. "Dell AW3821DW".</summary>
+    /// <summary>The monitor's own name, e.g. "Contoso 27Q".</summary>
     public string? MonitorName { get; private set; }
 
     /// <summary>Monitor brightness 0..100 when DDC/CI works, otherwise null.</summary>
     public int? Brightness => Monitor(VcpBrightness);
     public bool HasNvidia { get; private set; }
+    /// <summary>An AMD GPU drives this display: saturation and hue through ADL.</summary>
+    public bool HasAmd { get; private set; }
+    /// <summary>The GPU's own vibrance and hue can be set (NVIDIA or AMD).</summary>
+    public bool HasVibrance => HasNvidia || HasAmd;
+    /// <summary>Whose vibrance and hue: "NVIDIA", "AMD" or null.</summary>
+    public string? GpuMaker => HasNvidia ? "NVIDIA" : HasAmd ? "AMD" : null;
     public bool GammaLimited { get; private set; }
     public event Action? Changed;
 
@@ -52,6 +58,8 @@ public sealed class DisplayControl : IDisposable
         worker = new Thread(Worker) { IsBackground = true, Name = "ddc" };
         worker.Start();
         HasNvidia = Nv.Init();
+        if (!HasNvidia) HasAmd = Amd.Init(deviceName);
+        if (HasAmd) Log.Write("display: AMD saturation and hue through ADL");
     }
 
     // ---------- 1. the monitor itself (DDC/CI) ----------
@@ -87,7 +95,7 @@ public sealed class DisplayControl : IDisposable
     {
         foreach (byte code in VcpCodes)
         {
-            // Each monitor has its own range (the AW3821DW's brightness goes 0..80).
+            // Each monitor has its own range (one's brightness goes 0..80).
             if (GetVCPFeatureAndVCPFeatureReply(physical, code, 0, out uint current, out uint max) && max > 0)
             {
                 vcpMax[code] = max;
@@ -150,6 +158,7 @@ public sealed class DisplayControl : IDisposable
     // the defaults restores these instead of a plain identity ramp.
     ushort[]? originalRamp;
     int? originalVibrance;
+    (int saturation, int hue)? originalAmd;
     bool colorTouched;
 
     /// <summary>
@@ -190,6 +199,7 @@ public sealed class DisplayControl : IDisposable
                 if (originalVibrance is int dvc) Nv.SetVibranceLevel(dvc);
                 Nv.SetHue(0);
             }
+            if (HasAmd && originalAmd is { } amd) { Amd.SetRaw(Amd.Saturation, amd.saturation); Amd.SetRaw(Amd.HueColor, amd.hue); }
             return restored;
         }
 
@@ -198,6 +208,7 @@ public sealed class DisplayControl : IDisposable
             colorTouched = true;
             originalRamp ??= ReadRamp();
             originalVibrance ??= HasNvidia ? Nv.VibranceLevel() : null;
+            if (HasAmd && originalAmd is null && Amd.Raw(Amd.Saturation) is int sat && Amd.Raw(Amd.HueColor) is int hue) originalAmd = (sat, hue);
         }
 
         var ramp = new ushort[3 * 256];
@@ -222,6 +233,11 @@ public sealed class DisplayControl : IDisposable
         {
             Nv.SetVibrance(c.Vibrance);
             Nv.SetHue((int)c.Hue);
+        }
+        if (HasAmd)
+        {
+            Amd.SetVibrance(c.Vibrance);
+            Amd.SetHue((int)c.Hue);
         }
         return ok;
     }
@@ -273,6 +289,7 @@ public sealed class DisplayControl : IDisposable
         nint dc = CreateDCW(deviceName, null, null, 0);
         sb.AppendLine($"gamma identity ramp: {(dc != 0 && SetDeviceGammaRamp(dc, ramp))} err {Marshal.GetLastWin32Error()}");
         if (dc != 0) DeleteDC(dc);
+        sb.AppendLine($"nvidia: {Nv.Init()}, amd: {Amd.Init(deviceName)} {Amd.Describe()}");
         return sb.ToString();
     }
 
@@ -351,6 +368,119 @@ public sealed class DisplayControl : IDisposable
         public static void SetVibranceLevel(int level) => setDvc?.Invoke(display, 0, level);
 
         public static void SetHue(int degrees) => setHue?.Invoke(display, 0, ((degrees % 360) + 360) % 360);
+    }
+
+    /// <summary>
+    /// Saturation and hue of an AMD GPU through atiadlxx.dll (ADL, ships with the AMD driver): the "Display Color" of
+    /// AMD Software. Found by the display's GDI name (\\.\DISPLAY1), each setting kept inside the driver's own range.
+    /// Not run on an AMD GPU here (this PC has NVIDIA): without the library, or with any call failing, it stays off.
+    /// </summary>
+    static unsafe class Amd
+    {
+        public const int Saturation = 1 << 2, HueColor = 1 << 3;   // ADL_DISPLAY_COLOR_SATURATION, ADL_DISPLAY_COLOR_HUE
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate nint MallocFn(int size);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int CreateFn(MallocFn malloc, int connectedOnly, out nint context);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int CountFn(nint context, out int count);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int AdaptersFn(nint context, nint info, int size);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int DisplaysFn(nint context, int adapter, out int count, out nint info, int forceDetect);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int ColorGetFn(nint context, int adapter, int display, int type, out int current, out int deflt, out int min, out int max, out int step);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int ColorSetFn(nint context, int adapter, int display, int type, int value);
+
+        // AdapterInfo (1572 bytes) and ADLDisplayInfo (552 bytes) of adl_structures.h, read by offset.
+        const int AdapterSize = 1572, AdapterIndexAt = 4, AdapterDisplayNameAt = 4 + 4 + 256 + 16 + 256, AdapterPresentAt = AdapterDisplayNameAt + 256;
+        const int DisplaySize = 552, DisplayInfoValueAt = 548;
+
+        static readonly MallocFn malloc = size => Marshal.AllocHGlobal(size);   // kept alive: ADL calls it later too
+        static nint context;
+        static ColorGetFn? get;
+        static ColorSetFn? set;
+        static int adapter = -1, display = -1;
+        static bool tried, found;
+        static string described = "not tried";
+
+        public static bool Init(string deviceName)
+        {
+            if (tried) return found;
+            tried = true;
+            try
+            {
+                if (!NativeLibrary.TryLoad("atiadlxx.dll", out nint lib)) { described = "no atiadlxx.dll"; return false; }
+                T? Fn<T>(string name) where T : Delegate => NativeLibrary.TryGetExport(lib, name, out nint p) ? Marshal.GetDelegateForFunctionPointer<T>(p) : null;
+                var create = Fn<CreateFn>("ADL2_Main_Control_Create");
+                var count = Fn<CountFn>("ADL2_Adapter_NumberOfAdapters_Get");
+                var adapters = Fn<AdaptersFn>("ADL2_Adapter_AdapterInfo_Get");
+                var displays = Fn<DisplaysFn>("ADL2_Display_DisplayInfo_Get");
+                get = Fn<ColorGetFn>("ADL2_Display_Color_Get");
+                set = Fn<ColorSetFn>("ADL2_Display_Color_Set");
+                if (create is null || count is null || adapters is null || displays is null || get is null || set is null) { described = "ADL2 functions missing"; return false; }
+                if (create(malloc, 1, out context) != 0 || context == 0) { described = "ADL2_Main_Control_Create failed"; return false; }
+                if (count(context, out int n) != 0 || n <= 0 || n > 256) { described = $"{n} adapters"; return false; }
+                nint info = Marshal.AllocHGlobal(AdapterSize * n);
+                try
+                {
+                    new Span<byte>((void*)info, AdapterSize * n).Clear();
+                    for (int i = 0; i < n; i++) Marshal.WriteInt32(info + i * AdapterSize, AdapterSize);
+                    if (adapters(context, info, AdapterSize * n) != 0) { described = "AdapterInfo_Get failed"; return false; }
+                    for (int i = 0; i < n && display < 0; i++)
+                    {
+                        nint a = info + i * AdapterSize;
+                        string name = Marshal.PtrToStringAnsi(a + AdapterDisplayNameAt) ?? "";
+                        if (!name.Equals(deviceName, StringComparison.OrdinalIgnoreCase) || Marshal.ReadInt32(a + AdapterPresentAt) == 0) continue;
+                        int index = Marshal.ReadInt32(a + AdapterIndexAt);
+                        if (displays(context, index, out int dn, out nint list, 0) != 0 || list == 0) continue;
+                        for (int j = 0; j < dn && display < 0; j++)
+                        {
+                            nint d = list + j * DisplaySize;
+                            const int Connected = 1, Mapped = 2;
+                            int value = Marshal.ReadInt32(d + DisplayInfoValueAt);
+                            // ADLDisplayID: logical index, physical index, logical adapter, physical adapter.
+                            if ((value & (Connected | Mapped)) == (Connected | Mapped) && Marshal.ReadInt32(d + 8) == index)
+                            {
+                                adapter = index;
+                                display = Marshal.ReadInt32(d);
+                            }
+                        }
+                        Marshal.FreeHGlobal(list);
+                    }
+                }
+                finally { Marshal.FreeHGlobal(info); }
+                if (display < 0) { described = $"no AMD display named {deviceName}"; return false; }
+                found = Range(Saturation) is not null;
+                described = found ? $"adapter {adapter} display {display}, saturation {Range(Saturation)}, hue {Range(HueColor)}" : "saturation unreadable";
+                return found;
+            }
+            catch (Exception e) { described = e.Message; Log.Write("adl: " + e.Message); return false; }
+        }
+
+        public static string Describe() => described;
+
+        static (int current, int deflt, int min, int max)? Range(int type)
+        {
+            if (get is null || display < 0) return null;
+            return get(context, adapter, display, type, out int cur, out int def, out int min, out int max, out _) == 0 && max > min ? (cur, def, min, max) : null;
+        }
+
+        public static int? Raw(int type) => Range(type)?.current;
+        public static void SetRaw(int type, int value) { if (set is not null && display >= 0) set(context, adapter, display, type, value); }
+
+        /// <summary>percent as NVIDIA's: 50 = the driver's default, 100 = its most, under 50 down toward its least.</summary>
+        public static void SetVibrance(float percent)
+        {
+            if (Range(Saturation) is not { } r) return;
+            float t = Math.Clamp(percent / 50f - 1, -1, 1);
+            int value = t >= 0 ? r.deflt + (int)MathF.Round(t * (r.max - r.deflt)) : r.deflt + (int)MathF.Round(t * (r.deflt - r.min));
+            SetRaw(Saturation, value);
+        }
+
+        /// <summary>degrees 0..359: across the driver's range when it is a full turn, else as -180..180 kept inside it.</summary>
+        public static void SetHue(int degrees)
+        {
+            if (Range(HueColor) is not { } r) return;
+            degrees = ((degrees % 360) + 360) % 360;
+            int value = r.max - r.min >= 300 ? r.min + (int)MathF.Round(degrees / 359f * (r.max - r.min))
+                : Math.Clamp(r.deflt + (degrees > 180 ? degrees - 360 : degrees), r.min, r.max);
+            SetRaw(HueColor, value);
+        }
     }
 
     // ---------- interop ----------

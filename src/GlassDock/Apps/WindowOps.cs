@@ -40,14 +40,20 @@ public static unsafe class WindowOps
         finally { Win32.CloseHandle(h); }
     }
 
-    /// <summary>Top-level windows that would get a taskbar button.</summary>
+    /// <summary>
+    /// A top-level window with a taskbar button, by the taskbar's own rule: visible and not cloaked (another
+    /// desktop's, a Store app's put away), and either marked for the taskbar (WS_EX_APPWINDOW, owned or not) or
+    /// neither owned by another window nor a tool window. Its title doesn't count: the taskbar gives an untitled
+    /// one a button too (the Dock used to leave those out, and an owned window marked for the taskbar).
+    /// Hidden ones (<paramref name="requireVisible"/> false: a tray program's closed window) need a title, so
+    /// helper windows are left out.
+    /// </summary>
     public static bool IsAppWindow(nint h, bool requireVisible)
     {
         if (requireVisible && !Win32.IsWindowVisible(h)) return false;
-        if (Win32.GetWindow(h, Win32.GW_OWNER) != 0) return false;
         long ex = Win32.GetWindowLongPtrW(h, Win32.GWL_EXSTYLE);
-        if ((ex & Win32.WS_EX_TOOLWINDOW) != 0 && (ex & Win32.WS_EX_APPWINDOW) == 0) return false;
-        if (Win32.GetWindowTextLengthW(h) == 0) return false;
+        if ((ex & Win32.WS_EX_APPWINDOW) == 0 && (Win32.GetWindow(h, Win32.GW_OWNER) != 0 || (ex & Win32.WS_EX_TOOLWINDOW) != 0)) return false;
+        if (!requireVisible && Win32.GetWindowTextLengthW(h) == 0) return false;
         if (requireVisible && Win32.DwmGetWindowAttribute(h, Win32.DWMWA_CLOAKED, out int cloaked, 4) == 0 && cloaked != 0) return false;
         return true;
     }
@@ -209,8 +215,7 @@ public static unsafe class WindowOps
     public static void Focus(nint h)
     {
         if (h == 0) return;
-        if (Win32.IsIconic(h)) Win32.ShowWindow(h, Win32.SW_RESTORE);
-        else if (!Win32.IsWindowVisible(h)) Win32.ShowWindow(h, Win32.SW_SHOW);
+        Restore(h);
         if (Win32.SetForegroundWindow(h)) return;
         // Windows only lets the app with the last input take the foreground; tapping Alt is the usual way around it.
         Win32.TapKey(0x12);
@@ -221,7 +226,42 @@ public static unsafe class WindowOps
         Win32.BringWindowToTop(h);
         Win32.SetForegroundWindow(h);
         Win32.AttachThreadInput(me, fgThread, false);
+        if (Win32.GetForegroundWindow() != h) SwitchToThisWindow(h, true);   // the system's own switch, the last way left
     }
+
+    /// <summary>Un-minimizes a window (shows a hidden one), an administrator's too; doesn't bring it to the front.</summary>
+    public static void Restore(nint h)
+    {
+        if (Win32.IsIconic(h))
+        {
+            Win32.ShowWindow(h, Win32.SW_RESTORE);
+            // A program running as administrator, and GlassDock not: Windows refuses ShowWindow on its windows (UIPI,
+            // access denied) but still lets the system switch to them as Alt+Tab does. A minimized
+            // game never came back and Settings opened instead (12-13; measured from a lower integrity level:
+            // ShowWindow, ShowWindowAsync, OpenIcon and SetWindowPos refused, SwitchToThisWindow restored it).
+            if (Win32.IsIconic(h)) SwitchToThisWindow(h, true);
+        }
+        else if (!Win32.IsWindowVisible(h)) Win32.ShowWindow(h, Win32.SW_SHOW);
+    }
+
+    /// <summary>
+    /// Minimizes a window, an administrator's too: ShowWindow is refused across integrity levels (UIPI), the window's own
+    /// "minimize" command (WM_SYSCOMMAND) still gets through (12-13, measured from a lower integrity level).
+    /// </summary>
+    public static void Minimize(nint h)
+    {
+        Win32.ShowWindow(h, Win32.SW_MINIMIZE);
+        if (!Win32.IsIconic(h)) Win32.PostMessageW(h, Win32.WM_SYSCOMMAND, SC_MINIMIZE, 0);
+    }
+
+    /// <summary>Asks a window to close; for an administrator's window, whose WM_CLOSE Windows drops, its "close" command.</summary>
+    public static void Close(nint h)
+    {
+        if (!Win32.PostMessageW(h, Win32.WM_CLOSE, 0, 0)) Win32.PostMessageW(h, Win32.WM_SYSCOMMAND, SC_CLOSE, 0);
+    }
+
+    const nint SC_MINIMIZE = 0xF020, SC_CLOSE = 0xF060;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern void SwitchToThisWindow(nint hwnd, bool altTab);
 
     // ---- clicking (for action chains) ----
 

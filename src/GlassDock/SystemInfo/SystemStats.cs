@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace GlassDock.SystemInfo;
 
@@ -26,13 +27,22 @@ public sealed class SystemStats : IDisposable
     public double DiskFreeGb { get; private set; }
     public double DiskTotalGb { get; private set; }
     public TimeSpan Uptime => TimeSpan.FromMilliseconds(Environment.TickCount64);
+    /// <summary>The graphics card's power draw in watts (NVIDIA only).</summary>
+    public double? GpuWatts { get; private set; }
+    /// <summary>The processor's and the graphics card's names, as short as they read well (empty when unknown).</summary>
+    public string CpuName { get; } = ReadCpuName();
+    public string GpuName { get; private set; } = "";
+    /// <summary>Which programs use the processor and the card, and which use too much.</summary>
+    public ProcessUsage Programs { get; } = new();
 
     public SystemStats()
     {
         GetSystemTimes(out lastIdle, out lastKernel, out lastUser);
         if (PdhOpenQueryW(null, 0, out query) == 0)
         {
-            gpuCounter = AddCounter(@"\GPU Engine(*engtype_3D)\Utilization Percentage");
+            // Every engine of every process: the 3D engines add up to the card's use, and each process's
+            // busiest engine is its own use (about 1 ms a read here for 540 engines; 3D alone was 0.5 ms).
+            gpuCounter = AddCounter(@"\GPU Engine(*)\Utilization Percentage");
             coreCounter = AddCounter(@"\Processor(*)\% Processor Time");
             netInCounter = AddCounter(@"\Network Interface(*)\Bytes Received/sec");
             netOutCounter = AddCounter(@"\Network Interface(*)\Bytes Sent/sec");
@@ -51,9 +61,10 @@ public sealed class SystemStats : IDisposable
         CpuPercent = total > 0 ? Math.Clamp(100f * (total - idleDelta) / total, 0, 100) : 0;
         (lastIdle, lastKernel, lastUser) = (idle, kernel, user);
 
+        var gpuByPid = new Dictionary<long, double>();
         if (query != 0 && PdhCollectQueryData(query) == 0)
         {
-            GpuPercent = Math.Clamp((float)Sum(gpuCounter), 0, 100);
+            GpuPercent = Math.Clamp((float)ReadEngines(gpuByPid), 0, 100);
             CorePercents = Items(coreCounter).Where(i => i.name != "_Total")
                 .OrderBy(i => int.TryParse(i.name, out int n) ? n : 999).Select(i => (float)Math.Clamp(i.value, 0, 100)).ToArray();
             NetDownBytesPerSec = Sum(netInCounter);
@@ -78,6 +89,69 @@ public sealed class SystemStats : IDisposable
         catch (Exception) { }
 
         SampleNvml();
+        try { Programs.Sample(gpuByPid, CpuPercent, GpuPercent); }
+        catch (Exception e) { Core.Log.Write("programs' use: " + e.Message); }
+    }
+
+    /// <summary>
+    /// The GPU Engine counters ("pid_1234_luid_…_eng_0_engtype_3D"): each process's use (its engines of one
+    /// kind added up, the busiest kind) into <paramref name="byPid"/>; returns the card's 3D use, as before.
+    /// </summary>
+    double ReadEngines(Dictionary<long, double> byPid)
+    {
+        double total3D = 0;
+        var byKind = new Dictionary<(long pid, string kind), double>();
+        foreach (var (name, value) in Items(gpuCounter))
+        {
+            int kindAt = name.LastIndexOf("engtype_", StringComparison.Ordinal);
+            string kind = kindAt < 0 ? "" : name[(kindAt + 8)..];
+            if (kind == "3D") total3D += value;
+            if (!name.StartsWith("pid_", StringComparison.Ordinal)) continue;
+            int end = name.IndexOf('_', 4);
+            if (end < 0 || !long.TryParse(name.AsSpan(4, end - 4), out long pid)) continue;
+            byKind[(pid, kind)] = byKind.GetValueOrDefault((pid, kind)) + value;
+        }
+        foreach (var ((pid, _), value) in byKind)
+            if (value > byPid.GetValueOrDefault(pid)) byPid[pid] = value;
+        return total3D;
+    }
+
+    static string ReadCpuName()
+    {
+        try
+        {
+            string name = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0")?.GetValue("ProcessorNameString") as string ?? "";
+            return Tidy(name);
+        }
+        catch (Exception) { return ""; }
+    }
+
+    /// <summary>"Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz" → "Intel Core i7-9750H".</summary>
+    static string Tidy(string name)
+    {
+        int at = name.IndexOf(" @ ", StringComparison.Ordinal);
+        if (at > 0) name = name[..at];
+        foreach (var noise in new[] { "(R)", "(TM)", "(tm)", " CPU", " Processor", " with Radeon Graphics" })
+            name = name.Replace(noise, "");
+        return string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    /// <summary>Without NVML: the first display adapter Windows lists that isn't its basic one.</summary>
+    static string AdapterName()
+    {
+        try
+        {
+            using var cls = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            foreach (var sub in cls?.GetSubKeyNames() ?? [])
+            {
+                if (sub.Length != 4 || !sub.All(char.IsAsciiDigit)) continue;
+                using var key = cls!.OpenSubKey(sub);
+                if (key?.GetValue("DriverDesc") is string d && d.Length > 0 && !d.Contains("Basic", StringComparison.OrdinalIgnoreCase))
+                    return Tidy(d);
+            }
+        }
+        catch (Exception) { }
+        return "";
     }
 
     // ---- NVML (GPU temperature and memory) ----
@@ -86,9 +160,12 @@ public sealed class SystemStats : IDisposable
     delegate int NvmlGetHandle(uint index, out nint device);
     delegate int NvmlGetTemperature(nint device, int sensor, out uint temp);
     delegate int NvmlGetMemory(nint device, out NvmlMemory memory);
+    delegate int NvmlGetPower(nint device, out uint milliwatts);
+    delegate int NvmlGetName(nint device, byte[] name, uint length);
     [StructLayout(LayoutKind.Sequential)] struct NvmlMemory { public ulong Total, Free, Used; }
     NvmlGetTemperature? nvmlTemp;
     NvmlGetMemory? nvmlMemory;
+    NvmlGetPower? nvmlPower;
 
     void InitNvml()
     {
@@ -102,14 +179,23 @@ public sealed class SystemStats : IDisposable
             if (Fn<NvmlGetHandle>("nvmlDeviceGetHandleByIndex_v2")(0, out nvmlDevice) != 0) return;
             nvmlTemp = Fn<NvmlGetTemperature>("nvmlDeviceGetTemperature");
             nvmlMemory = Fn<NvmlGetMemory>("nvmlDeviceGetMemoryInfo");
+            if (NativeLibrary.TryGetExport(lib, "nvmlDeviceGetPowerUsage", out nint power)) nvmlPower = Marshal.GetDelegateForFunctionPointer<NvmlGetPower>(power);
+            if (NativeLibrary.TryGetExport(lib, "nvmlDeviceGetName", out nint nameFn))
+            {
+                var bytes = new byte[96];
+                if (Marshal.GetDelegateForFunctionPointer<NvmlGetName>(nameFn)(nvmlDevice, bytes, (uint)bytes.Length) == 0)
+                    GpuName = Tidy(Encoding.UTF8.GetString(bytes, 0, Math.Max(0, Array.IndexOf(bytes, (byte)0))));
+            }
         }
         catch (Exception) { nvmlDevice = 0; }
+        finally { if (GpuName.Length == 0) GpuName = AdapterName(); }
     }
 
     void SampleNvml()
     {
         if (nvmlDevice == 0) return;
         if (nvmlTemp?.Invoke(nvmlDevice, 0, out uint t) == 0) GpuTemperature = (int)t;
+        if (nvmlPower?.Invoke(nvmlDevice, out uint mw) == 0) GpuWatts = mw / 1000.0;
         if (nvmlMemory?.Invoke(nvmlDevice, out var m) == 0)
         {
             VramUsedGb = m.Used / 1073741824.0;
@@ -145,6 +231,7 @@ public sealed class SystemStats : IDisposable
     public void Dispose()
     {
         if (query != 0) PdhCloseQuery(query);
+        Programs.Dispose();
     }
 
     const uint PDH_FMT_DOUBLE = 0x00000200;

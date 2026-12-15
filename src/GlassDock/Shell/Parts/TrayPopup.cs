@@ -10,10 +10,10 @@ namespace GlassDock.Shell.Parts;
 /// The tray, opened from the chevron right of the Dock's line: the notification-area
 /// programs (Steam, Discord, Razer...) and whatever the user dropped on the Dock come
 /// shooting out of the chevron one after another and land in a grid on a sheet of
-/// frosted glass that grows out of it; closing pulls them back in. Click one to open it
-/// and right-click it for its own menu, both just as on the taskbar; Shift + right-click for
-/// GlassDock's menu (hide it, put it in the Dock, remove it). It closes when anything else
-/// is clicked.
+/// frosted glass that grows out of it; closing pulls them back in. Click, double-click and
+/// right-click a program as on the taskbar (the program hears each and does what it does: opens
+/// its window, its own menu); Shift + right-click for GlassDock's menu (hide it, put it in the
+/// Dock, remove it). It closes when anything else is clicked or a program's window comes up.
 /// </summary>
 public sealed class TrayPopup : ShellPart
 {
@@ -48,6 +48,7 @@ public sealed class TrayPopup : ShellPart
         progress.Target = 0;
         hover = -1;
         handoffAt = 0;
+        lastClick = null;
         Dirty = true;
     }
 
@@ -178,7 +179,7 @@ public sealed class TrayPopup : ShellPart
         var s = Sheet;
         if (s.W < 2 || s.H < 2) return;
         shapes.Add(GlassShape.Create(s.X, s.Y, s.W, s.H, MathF.Min(18 * S, MathF.Min(s.W, s.H) / 2),
-            GlassStyle.Panel(S) with { Opacity = Math.Clamp(P * 2, 0, 1) }));
+            GlassStyle.Panel(S).Unshadowed with { Opacity = Math.Clamp(P * 2, 0, 1) }));   // its region is the sheet and 6 px
     }
 
     public override void Draw(Canvas c)
@@ -316,9 +317,25 @@ public sealed class TrayPopup : ShellPart
         }
         var entry = entries[i];
         var anchor = OnScreen(Cell(i));
-        Ctx.SetPanel(null);
+        if (entry.App is null) { Ctx.SetPanel(null); dock.OpenEntry(entry, anchor); return; }   // a dropped file or folder: opened, like a desktop icon
+        // A program: the click is its own, as on the taskbar's tray, and the sheet stays until the program's window
+        // takes the keyboard (then it closes, as the taskbar's does) or something else is clicked. A second click
+        // on it within Windows' double-click time is a double-click (older programs open their window on one).
+        long now = Environment.TickCount64;
+        if (lastClick is { } last && last.Entry == i && now - last.At <= GetDoubleClickTime())
+        {
+            lastClick = null;
+            dock.DoubleClickEntry(entry);
+            return;
+        }
+        lastClick = (i, now);
         dock.OpenEntry(entry, anchor);
     }
+
+    // The last click on a program (for a double-click).
+    (int Entry, long At)? lastClick;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetDoubleClickTime();
 
     /// <summary>A cell's icon on screen: where programs are told their icon is (they place menus by it).</summary>
     Native.Win32.RECT OnScreen(Box cell)

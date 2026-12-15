@@ -119,15 +119,23 @@ public static unsafe class PerfTest
                 log.AppendLine($"{name,-15} {bw}x{bh}: glass {glass:0.00} ms, text+icons {content:0.00} ms, tick {tick:0.000} ms");
             }
             foreach (var (name, part) in parts) Measure(name, part);
+            // The Dock 0.4 s into falling off the screen: every icon in flight, turned.
+            var falling = (Dock)parts[1].part;
+            falling.PreviewFall(0.4f);
+            Measure("dock falling", falling);
 
-            // The Dock's scenes, each in a window of its own: the ice with its animals, the aquarium.
-            foreach (var style in new[] { "ice", "aquarium" })
+            // The Dock's scene in a window of its own: the ice with its animals.
             {
-                store.Config.Dock.Style = style;
+                store.Config.Dock.Style = "ice";
                 var sceneDock = new Dock(ctx);
-                ShellPart scene = style == "ice" ? new IceScene(ctx, sceneDock) : new Tank(ctx, sceneDock);
+                ShellPart scene = new IceScene(ctx, sceneDock);
                 for (int i = 0; i < 40; i++) { sceneDock.Tick(0.05f); scene.Tick(0.05f); }
-                Measure(style + " scene", scene);
+                Measure("ice scene", scene);
+                // The penguin curled up and rolling (drawn every frame the screen shows while it rolls).
+                store.Config.Dock.Critter = "penguin";
+                store.Config.Dock.CritterAction = "pose-ball";
+                for (int i = 0; i < 4; i++) { sceneDock.Tick(0.05f); scene.Tick(0.05f); }
+                Measure("penguin rolling", scene);
             }
             media.Dispose();
             return 0;

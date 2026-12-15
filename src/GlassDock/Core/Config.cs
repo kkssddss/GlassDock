@@ -5,10 +5,14 @@ using Microsoft.Win32;
 
 namespace GlassDock.Core;
 
-/// <summary>Everything the user can set, stored as %APPDATA%\GlassDock\config.json and edited in the Settings window.</summary>
+/// <summary>
+/// Everything the user can set, stored as %APPDATA%\GlassDock\config.json and edited in the Settings window.
+/// The defaults are the author's own settings as of 2026-12-07 (looks and behaviour only: not their apps,
+/// paths, dragged positions, display colour calibration or administrator mode).
+/// </summary>
 public sealed class AppConfig
 {
-    public const int CurrentVersion = 10;
+    public const int CurrentVersion = 13;
     public int Version { get; set; }
 
     /// <summary>Hide the Windows taskbar while GlassDock runs (it comes back on exit, even after a crash).</summary>
@@ -51,12 +55,12 @@ public sealed class AppConfig
 }
 
 /// <summary>
-/// The Mac's display options besides brightness, with a Mac's defaults: True Tone on,
-/// Night Shift off. Both run on Windows Night light (see SystemInfo.NightLight).
+/// The Mac's display options besides brightness, both off by default (the screen's colours
+/// left alone). Both run on Windows Night light (see SystemInfo.NightLight).
 /// </summary>
 public sealed class DisplayLook
 {
-    public bool TrueTone { get; set; } = true;
+    public bool TrueTone { get; set; }
     public bool NightShift { get; set; }
     /// <summary>True Tone's white in Kelvin (6500 = neutral). A desktop has no light sensor, so it's fixed.</summary>
     public int TrueToneKelvin { get; set; } = 5700;
@@ -66,19 +70,19 @@ public sealed class DisplayLook
 public sealed class AppearanceSettings
 {
     /// <summary>Overall size of the top bar, Dock and panels (1 = 100%).</summary>
-    public float Scale { get; set; } = 1;
+    public float Scale { get; set; } = 0.9758852f;
     /// <summary>0 = frosted, 1 = crystal clear.</summary>
-    public float Clarity { get; set; } = 0.85f;
+    public float Clarity { get; set; }
     /// <summary>Strength of the rim reflections and sheen (1 = subtle, 2 = very shiny).</summary>
-    public float Reflection { get; set; } = 1.5f;
+    public float Reflection { get; set; }
     public bool Clock24h { get; set; } = true;
     public bool ShowStats { get; set; } = true;
     /// <summary>How dark the top bar's glass is (0 = clear, 1 = dark), so it doesn't glare on bright wallpapers.</summary>
-    public float BarTint { get; set; } = 0.45f;
-    /// <summary>The Dynamic Island (off by default: it was more show than use).</summary>
-    public bool Island { get; set; }
+    public float BarTint { get; set; }
+    /// <summary>The Dynamic Island (right-click it to turn it off).</summary>
+    public bool Island { get; set; } = true;
     /// <summary>Keep the Dynamic Island visible (a small glass ball) even when nothing is going on.</summary>
-    public bool IslandAlways { get; set; } = true;
+    public bool IslandAlways { get; set; }
     /// <summary>Where the island was dragged to, relative to its home at the top center (pixels at 100%).</summary>
     public float IslandX { get; set; }
     /// <summary>The status block (CPU / GPU, time, Control Center): "dock" (in the Dock, beside the tray) or "free" (on its own, dragged anywhere).</summary>
@@ -94,31 +98,36 @@ public sealed class AppearanceSettings
 
 public sealed class DockSettings
 {
-    public float IconSize { get; set; } = 56;
+    public float IconSize { get; set; } = 27.977615f;
     /// <summary>Size of the icon under the pointer (1 = no magnification, 1.6 = like macOS).</summary>
-    public float Magnify { get; set; } = 1.15f;
+    public float Magnify { get; set; } = 1.3736461f;
     /// <summary>How many icon widths around the pointer grow too.</summary>
-    public float MagnifyRange { get; set; } = 2.5f;
-    public float Gap { get; set; } = 10;
-    public float BottomMargin { get; set; } = 12;
+    public float MagnifyRange { get; set; } = 1;
+    public float Gap { get; set; } = 34.31432f;
+    public float BottomMargin { get; set; } = 74.38879f;
     /// <summary>How far the Dock's middle is from the screen's middle, sideways (pixels at 100%; dragging the Dock sets it).</summary>
     public float OffsetX { get; set; }
+    /// <summary>
+    /// Hidden until wanted: no room kept at the bottom of the screen; once the pointer has left the Dock it falls
+    /// off the screen, and the pointer touching the bottom edge under it brings it back.
+    /// </summary>
+    public bool AutoHide { get; set; }
     /// <summary>The Dock's width at least (pixels at 100%; 0 = just round its icons, which is also the least it can be).</summary>
-    public float Width { get; set; }
+    public float Width { get; set; } = 556.835f;
     /// <summary>The Dock's height at least (pixels at 100%; 0 = just round its icons, which is also the least it can be).</summary>
-    public float Height { get; set; }
+    public float Height { get; set; } = 10.134762f;
     /// <summary>In a Dock taller than its icons need: how far up they sit (with the line under them), pixels at 100%.</summary>
-    public float IconRise { get; set; }
+    public float IconRise { get; set; } = 23.569021f;
     /// <summary>The soft style's tone: "blue" (a pale blue-white), "light" (a light grey) or "dark" (easier on the eyes over a dark wallpaper).</summary>
     public string SoftTone { get; set; } = "blue";
     /// <summary>The soft style's depth: how strongly things rise out of the surface (1 = as designed, 0 = flat).</summary>
-    public float SoftDepth { get; set; } = 1;
+    public float SoftDepth { get; set; } = 0.99677217f;
     /// <summary>The soft style: how white its surface is (0 a mid grey, 1 nearly white; in the dark tone, nearly black to slate).</summary>
-    public float SoftLight { get; set; } = 0.5f;
+    public float SoftLight { get; set; } = 0.7950578f;
     /// <summary>The soft style: how much of the desktop shows through its surfaces, frosted (0 solid, up to 0.8).</summary>
-    public float SoftClear { get; set; }
+    public float SoftClear { get; set; } = 0.08463266f;
     /// <summary>The soft style: how round its corners are (0 nearly square, 1 round).</summary>
-    public float SoftRound { get; set; } = 0.33f;
+    public float SoftRound { get; set; } = 0.36165506f;
     /// <summary>The soft style: the apps (and the folders, the launchers) in one long bar each, instead of a button each.</summary>
     public bool SoftBar { get; set; } = true;
     /// <summary>
@@ -128,7 +137,7 @@ public sealed class DockSettings
     /// </summary>
     public string TextColor { get; set; } = "auto";
     /// <summary>The custom text color: its hue (0 to 360) and how dark or light it is (0 dark, 0.5 full, 1 light).</summary>
-    public float TextHue { get; set; } = 210;
+    public float TextHue { get; set; } = 139.59537f;
     public float TextShade { get; set; } = 0.5f;
     /// <summary>How opaque the Dock's text is (0.2 to 1).</summary>
     public float TextOpacity { get; set; } = 1;
@@ -136,23 +145,21 @@ public sealed class DockSettings
     public bool SystemIcons { get; set; } = true;
     /// <summary>Taskbar-pinned apps (exe paths) removed from the Dock; they still show while running.</summary>
     public List<string> Hidden { get; set; } = [];
-    /// <summary>"none" (just the icons), "glass" (a clear glass slab), "line" (only a line under the icons), "ice" (snow under the icons), "soft" (Neumorphism) or "aquarium" (a fish tank behind the Dock); each look is fixed, the animals are a switch of their own.</summary>
+    /// <summary>"none" (just the icons), "glass" (a clear glass slab), "line" (only a line under the icons), "ice" (snow under the icons), "soft" (Neumorphism); each look is fixed, the animals are a switch of their own.</summary>
     public string Style { get; set; } = "none";
     /// <summary>The animals on the Dock (on the ice, the line, or the slab's top edge): "all", "king", "penguin", "yeti", "bigyeti" or "none".</summary>
-    public string Critter { get; set; } = "none";
+    public string Critter { get; set; } = "penguin";
     /// <summary>What the animals do: "mix" (walk, slip, slide, now and then dance), "walk", "roll" (curl up and slide about) or "dance".</summary>
-    public string CritterAction { get; set; } = "mix";
-    /// <summary>How big the animals are, in percent (100: the game's pictures one screen pixel per picture pixel at 100% scale).</summary>
-    public float CritterSize { get; set; } = 80;
-    /// <summary>How far the aquarium reaches up above the Dock, in pixels at 100%.</summary>
-    public float TankHeight { get; set; } = 46;
+    public string CritterAction { get; set; } = "walk";
+    /// <summary>How big the animals are, in percent (100: the pictures one screen pixel per picture pixel at 100% scale).</summary>
+    public float CritterSize { get; set; } = 84.08157f;
     /// <summary>A picture of the user's own for the All apps icon (a full path), or null for the drawn one.</summary>
     public string? AllAppsIcon { get; set; }
     /// <summary>Older settings' switches for the glass slab and the line, read once to pick the style (version 9); each style's look is fixed now.</summary>
     public bool Background { get; set; } = true;
     public bool Shelf { get; set; }
     /// <summary>How far below the icons that line sits (pixels at 100%); the animals walk on it, clear of the icons.</summary>
-    public float ShelfGap { get; set; } = 30;
+    public float ShelfGap { get; set; } = 10.119223f;
     /// <summary>A line in the Dock and, right of it, the tray: one icon that opens the notification-area programs and the user's dropped items.</summary>
     public bool TrayLine { get; set; } = true;
     /// <summary>Tray programs (exe paths) the user took out of the tray.</summary>
@@ -183,26 +190,32 @@ public sealed class LaunchGroup
 
 /// <summary>
 /// The desktop kept clean, like Fences: the desktop's files grouped into a few folders
-/// on the desktop (Windows' own icons hidden). Resting the pointer on a folder opens it
-/// as a tree: its files and folders in a row underneath, joined by thin square lines;
-/// resting on a folder there opens the next row, a few rows at most.
+/// (Windows' own icons hidden), as coloured tabs on an edge of the screen (or a section of
+/// the Dock). Resting the pointer on a tab slides its folder out; resting on a folder in it
+/// slides the next one out beside it, a few at most. The user's own folders hold what they
+/// put in them, which the sorting by type never moves.
 /// </summary>
 public sealed class DesktopSettings
 {
     public bool Enabled { get; set; } = true;
-    /// <summary>"dock" (a section of the Dock, the trees grow up from it) or "desktop" (a row of folders at the top left).</summary>
-    public string Place { get; set; } = "dock";
+    /// <summary>"edge" (tabs on an edge of the screen, see <see cref="Edge"/>) or "dock" (a section of the Dock, the trees grow up from it).</summary>
+    public string Place { get; set; } = "edge";
+    /// <summary>Which edge the tabs are on: "left", "right", "top" or "bottom".</summary>
+    public string Edge { get; set; } = "left";
+    /// <summary>Where along that edge the tabs' middle is, 0 (top or left end) to 1; they're dragged there by their handle.</summary>
+    public float Along { get; set; } = 0.5f;
+    /// <summary>The tabs show at rest (true), or everything is tucked away into a thin pill until the pointer reaches it.</summary>
+    public bool ShowTabs { get; set; } = true;
     /// <summary>Hide Windows' own desktop icons while GlassDock runs (they come back when it quits).</summary>
     public bool HideIcons { get; set; } = true;
     /// <summary>Seconds the pointer rests on a folder before it opens and stays open.</summary>
-    public float HoverSeconds { get; set; } = 0.7f;
-    /// <summary>Rows of the opened tree shown at once; going deeper hides the top one.</summary>
+    public float HoverSeconds { get; set; } = 0.2f;
+    /// <summary>Folders open at once, one inside the other (2 to 6); going deeper folds the outermost one away.</summary>
     public int Levels { get; set; } = 3;
-    /// <summary>Where the row of folders was dragged to, from its home at the top left (pixels at 100%).</summary>
-    public float X { get; set; }
-    public float Y { get; set; }
     /// <summary>The folders, in order. A file goes in the first one listing its extension; "folder" takes folders, "*" the rest.</summary>
     public List<DesktopGroup> Groups { get; set; } = DesktopGroup.Defaults();
+    /// <summary>The user's own folders (the + under the tabs), after the sorted ones: what's put in them stays there.</summary>
+    public List<CustomFolder> Custom { get; set; } = [];
 }
 
 public sealed class DesktopGroup
@@ -220,6 +233,15 @@ public sealed class DesktopGroup
         new() { Name = Shell.Strings.GroupArchives, Extensions = [".zip", ".rar", ".7z", ".tar", ".gz", ".iso"] },
         new() { Name = Shell.Strings.GroupOther, Extensions = ["*"] },
     ];
+}
+
+/// <summary>A folder of the user's own: the files and folders they put in it (by path; nothing is moved on disk), in the order they came.</summary>
+public sealed class CustomFolder
+{
+    public string Name { get; set; } = "";
+    /// <summary>Its tab's colour, one of the tabs' own (see Shell.Parts.EdgeFolders.Colors).</summary>
+    public int Color { get; set; }
+    public List<string> Paths { get; set; } = [];
 }
 
 public sealed class WeatherSettings
@@ -285,6 +307,8 @@ public sealed class ConfigStore
 {
     public static string Dir => Log.Dir;
     public static string FilePath => System.IO.Path.Combine(Dir, "config.json");
+    /// <summary>There are settings already: not this user's first start.</summary>
+    public static bool Exists => File.Exists(FilePath);
     public AppConfig Config { get; private set; } = new();
     /// <summary>There was no settings file yet: GlassDock's first start for this user.</summary>
     public bool FirstRun { get; private set; }
@@ -306,15 +330,37 @@ public sealed class ConfigStore
     {
         if (File.Exists(FilePath))
         {
-            Config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath), Json) ?? new AppConfig();
+            Config = JsonSerializer.Deserialize<AppConfig>(File.ReadAllText(FilePath), Json) ?? Fresh();
             lastWrite = File.GetLastWriteTimeUtc(FilePath);
         }
         else
         {
-            Config = new AppConfig();
+            Config = Fresh();
             FirstRun = true;
             MigrateFromV0();
         }
+        Upgrade();
+        Revision++;
+        Save();
+    }
+
+    /// <summary>
+    /// A first start's settings: the defaults, already at the current version, so <see cref="Upgrade"/>
+    /// leaves them alone (its steps are for older files: run on the defaults, they turned the animals and
+    /// the island back off).
+    /// </summary>
+    static AppConfig Fresh() => new() { Version = AppConfig.CurrentVersion, WorldClocks = Shell.Strings.DefaultWorldClocks() };
+
+    /// <summary>For offscreen screenshots: a first start's settings, in memory only (nothing read or saved).</summary>
+    public void UseFresh()
+    {
+        Config = Fresh();
+        Upgrade();
+    }
+
+    /// <summary>Brings settings from an older version up to date.</summary>
+    void Upgrade()
+    {
         if (Config.Version < 2)
         {
             // Version 2: world clock starts with this PC's own time zone.
@@ -360,6 +406,22 @@ public sealed class ConfigStore
             if (Config.Dock.SoftTone != "dark") Config.Dock.SoftTone = "blue";
             Config.Appearance.ClockFace = "digital";
         }
+        if (Config.Version < 11)
+        {
+            // Version 11: the aquarium style was taken out; a Dock that had it is plain.
+            if (Config.Dock.Style == "aquarium") Config.Dock.Style = "none";
+        }
+        if (Config.Version < 12)
+        {
+            // Version 12: the desktop's folders are tabs on the screen's left edge (the row at the top left is gone;
+            // the Dock can still be picked from the tabs' menu or in Settings, Desktop).
+            Config.Desktop.Place = "edge";
+        }
+        if (Config.Version < 13)
+        {
+            // Version 13: three folders out at once (opening a fourth folds the first one back).
+            Config.Desktop.Levels = 3;
+        }
         // Old step-by-step chains (launch, wait for a window, click a button…) became one-click
         // launchers: the programs they launched, opened together.
         foreach (var extra in Config.DockExtras.Where(e => e.Actions is { Count: > 0 }).ToList())
@@ -369,8 +431,6 @@ public sealed class ConfigStore
             Config.DockExtras.Remove(extra);
         }
         Config.Version = AppConfig.CurrentVersion;
-        Revision++;
-        Save();
     }
 
     public void Save()

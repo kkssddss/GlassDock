@@ -20,7 +20,7 @@ public sealed class FolderPopup : ShellPart
     bool byHover;   // opened by the pointer resting on the folder: closes once the pointer has left
     float away;     // how long the pointer has been away from the folder and its tree
 
-    public FolderPopup(ShellContext ctx) : base(ctx) => tree = new FolderTree(ctx) { Up = true };
+    public FolderPopup(ShellContext ctx) : base(ctx) => tree = new FolderTree(ctx) { Up = true, Titled = true };
 
     /// <summary>The open group's name, or null.</summary>
     public string? Group => tree.Group;
@@ -66,7 +66,7 @@ public sealed class FolderPopup : ShellPart
         if (tree.IsOpen && anchor is not null) tree.Anchor = anchor();
         // Opened by resting on the folder: it goes a moment after the pointer has left the folder and the tree
         // (not while a menu from it is up).
-        if (tree.IsOpen && byHover && !Ctx.MenuOpen())
+        if (tree.IsOpen && byHover && !Ctx.MenuOpen() && !RenameBox.IsOpen)
         {
             var p = Ctx.Cursor;
             bool near = tree.Contains(p) || tree.Anchor.Inflate(6 * S).Contains(p) || iconArea?.Invoke().Inflate(4 * S).Contains(p) == true;
@@ -78,13 +78,17 @@ public sealed class FolderPopup : ShellPart
         foreach (var click in GlobalClicks.Take(this))
         {
             var p = click - new Vector2(Ctx.Origin.X, Ctx.Origin.Y);
-            if (tree.IsOpen && !tree.Contains(p) && !tree.Anchor.Contains(p) && iconArea?.Invoke().Contains(p) != true) Close();
+            if (tree.IsOpen && !RenameBox.Contains(click) && !tree.Contains(p) && !tree.Anchor.Contains(p) && iconArea?.Invoke().Contains(p) != true) Close();
         }
         return tree.Tick(dt);
     }
 
     /// <summary>Held on a file or folder: it may be dragged out.</summary>
-    public override bool OnPointerDown(Vector2 p) => tree.PointerDown(p);
+    public override bool OnPointerDown(Vector2 p)
+    {
+        if (RenameBox.IsOpen) { RenameBox.Close(keep: true); return false; }   // the click only ends the typing
+        return tree.PointerDown(p);
+    }
 
     public override void OnPointerMove(Vector2 p)
     {

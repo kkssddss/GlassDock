@@ -12,7 +12,7 @@ public static class AppLauncher
     {
         try
         {
-            string target = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+            string target = PackagePaths.Current(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));   // a Store app saved before its last update
             if (target.StartsWith("shell:", StringComparison.OrdinalIgnoreCase) || target.StartsWith("::"))
             {
                 args = target;
@@ -38,10 +38,10 @@ public static class AppLauncher
         var windows = app.Windows.Where(Win32.IsWindow).ToList();
         if (windows.Count == 0)
         {
-            // Running with no window on the taskbar (closed to the tray): as a click on its tray icon,
-            // it opens its own window instead of a second copy starting. Another window is "New
-            // window" on the right-click menu.
-            if (WindowOps.ShowRunning(app.Shortcut ?? app.Path) || WindowOps.ShowRunning(app.Path)) return;
+            // No window on the taskbar, not running or closed to the tray: what the taskbar does, it starts what's
+            // pinned (12-09, "the same logic as Windows'": this used to click its tray icon instead). A program that
+            // runs once brings its window back for a second start. "Show window" on the right-click menu still
+            // brings it up from its tray icon.
             Open(app.Shortcut ?? app.Path);
             return;
         }
@@ -50,7 +50,7 @@ public static class AppLauncher
         // it just minimized the one in front, and the click would only minimize it again.)
         if (windows.Contains(fg) && !Win32.IsIconic(fg))
         {
-            foreach (var w in windows) Win32.ShowWindow(w, Win32.SW_MINIMIZE);
+            foreach (var w in windows) WindowOps.Minimize(w);
             return;
         }
         // Restore every window of the app, then focus the most recently used (first in z-order).
@@ -60,7 +60,7 @@ public static class AppLauncher
 
     public static void CloseWindows(DockApp app)
     {
-        foreach (var w in app.Windows) Win32.PostMessageW(w, Win32.WM_CLOSE, 0, 0);
+        foreach (var w in app.Windows) WindowOps.Close(w);
     }
 
     /// <summary>Opens File Explorer with the file selected.</summary>
@@ -74,7 +74,7 @@ public static class AppLauncher
     public static string? FileOf(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
-        string p = Environment.ExpandEnvironmentVariables(path.Trim().Trim('"'));
+        string p = PackagePaths.Current(Environment.ExpandEnvironmentVariables(path.Trim().Trim('"')));   // a Store app saved before its last update
         return Path.IsPathRooted(p) && File.Exists(p) ? p : null;
     }
 

@@ -192,8 +192,7 @@ public sealed class WindowPreview : ShellPart
     public override void CollectGlass(List<GlassShape> shapes)
     {
         var p = Panel.Offset(0, Rise);
-        float r = Math.Clamp(reveal.Value, 0, 1);
-        shapes.Add(GlassShape.Create(p.X, p.Y, p.W, p.H, 18 * S, GlassStyle.Panel(S) with { ShadowOpacity = 0.3f * r }));
+        shapes.Add(GlassShape.Create(p.X, p.Y, p.W, p.H, 18 * S, GlassStyle.Panel(S).Unshadowed));   // its region is the panel
     }
 
     public override void Draw(Canvas c)
@@ -267,7 +266,7 @@ public sealed class WindowPreview : ShellPart
         var card = Shown.ElementAt(i);
         if (CloseBox(i).Inflate(3 * S).Contains(p))
         {
-            Win32.PostMessageW(card.Hwnd, Win32.WM_CLOSE, 0, 0);   // the card goes once the window is gone
+            WindowOps.Close(card.Hwnd);   // the card goes once the window is gone
             return;
         }
         Hide();

@@ -170,6 +170,12 @@ public static unsafe partial class Win32
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool BringWindowToTop(nint hwnd);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool AttachThreadInput(uint from, uint to, [MarshalAs(UnmanagedType.Bool)] bool attach);
     [LibraryImport("kernel32.dll")] public static partial uint GetCurrentThreadId();
+    [LibraryImport("kernel32.dll")] public static partial nint GetCurrentThread();
+    [LibraryImport("kernel32.dll")] public static partial nint GetCurrentProcess();
+    [LibraryImport("kernel32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetThreadPriority(nint thread, int priority);
+    public const int THREAD_PRIORITY_ABOVE_NORMAL = 1;
+    /// <summary>A process's scheduling class on the graphics card (3: above normal); an NTSTATUS, 0 when done. Above normal needs administrator rights.</summary>
+    [LibraryImport("gdi32.dll")] public static partial int D3DKMTSetProcessSchedulingPriorityClass(nint process, int priority);
     [LibraryImport("user32.dll")] public static partial nint SetCapture(nint hwnd);
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool ReleaseCapture();
     [LibraryImport("user32.dll")][return: MarshalAs(UnmanagedType.Bool)] public static partial bool TrackMouseEvent(TRACKMOUSEEVENT* tme);
@@ -237,6 +243,8 @@ public static unsafe partial class Win32
     // ---- input ----
     [LibraryImport("user32.dll")] public static partial uint SendInput(uint count, INPUT* inputs, int size);
     [LibraryImport("user32.dll")] public static partial short GetKeyState(int vk);
+    [LibraryImport("user32.dll")] public static partial short GetAsyncKeyState(int vk);
+    [LibraryImport("user32.dll")] public static partial nint WindowFromPoint(POINT point);
 
     public static void TapKey(ushort vk)
     {

@@ -14,7 +14,7 @@ namespace GlassDock.Shell.Parts;
 /// ball that hops now and then; for what's going on it morphs into a capsule, like on
 /// an iPhone: what's playing (cover and an equalizer; hover for a card with controls),
 /// a timer, volume, mute, a new audio device, or a short message. Text on it turns
-/// dark when the glass is light. It can be dragged anywhere; right-click to send it back.
+/// dark when the glass is light. It can be dragged anywhere; right-click to send it back or turn it off.
 /// </summary>
 public sealed class Island : ShellPart
 {
@@ -68,7 +68,7 @@ public sealed class Island : ShellPart
         Math.Clamp(TopBar.Height(S) + 6 * S + A.IslandY * S, 0, Ctx.Height - 260 * S));
 
     public override Box Bounds => new(Home.X - 250 * S, Home.Y - 24 * S, 500 * S, 262 * S);
-    // Off unless turned on in the settings (it was more show than use).
+    // Turned off from its right-click menu or in Settings, General.
     public override bool Visible => A.Island && Showing;
 
     /// <summary>The glass this frame: lifted by the hop, squashed on landing (bottom kept on the ground).</summary>
@@ -443,5 +443,16 @@ public sealed class Island : ShellPart
     }
 
     public override void OnRightClick(Vector2 p) =>
-        Ctx.ShowMenu([(Strings.IslandToCenter, () => { A.IslandX = 0; A.IslandY = 0; Ctx.Store.Save(); Dirty = true; }), (null, null)]);
+        Ctx.ShowMenu([(Strings.IslandToCenter, () => { A.IslandX = 0; A.IslandY = 0; Ctx.Store.Save(); Dirty = true; }),
+            (Strings.IslandOff, TurnOff), (null, null)]);
+
+    /// <summary>Off until turned on again in Settings, General.</summary>
+    void TurnOff()
+    {
+        A.Island = false;
+        hovered = expanded = pressed = dragged = false;
+        hoverButton = Button.None;
+        Ctx.Store.Save();
+        Dirty = true;
+    }
 }

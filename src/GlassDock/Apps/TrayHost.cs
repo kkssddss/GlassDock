@@ -77,6 +77,18 @@ public static unsafe class TrayHost
 
     // ---------- pressing an icon ----------
 
+    /// <summary>
+    /// The programs whose tray icon is up now, as the taskbar's tray has them: added and not taken away again,
+    /// nor hidden by the program itself (NIS_HIDDEN). One closed or minimized to the tray has its icon up; one
+    /// that takes its icon away while its window shows has none. Null while GlassDock isn't the go-between
+    /// (tests, or its window couldn't be made): then nothing is known about which icons are up.
+    /// </summary>
+    public static HashSet<uint>? LivePids()
+    {
+        if (thread is null || window == 0) return null;
+        lock (gate) return [.. icons.Values.Where(i => !i.Hidden && Win32.IsWindow(i.Hwnd)).Select(i => i.Pid)];
+    }
+
     /// <summary>The program's tray icon, when it has a visible one GlassDock knows.</summary>
     public static Icon? Find(HashSet<uint> pids)
     {
@@ -355,6 +367,13 @@ public static unsafe class TrayHost
             // Hidden (no WS_VISIBLE), never activated, not on the taskbar.
             window = Win32.CreateWindowExW(Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_TOPMOST | Win32.WS_EX_NOACTIVATE, TrayClass, "", Win32.WS_POPUP, 0, 0, 0, 0, 0, 0, Win32.GetModuleHandleW(null), 0);
             if (window == 0) { Core.Log.Write("tray host: no window " + Marshal.GetLastPInvokeError()); return; }
+            // Run as administrator, the window hears nothing from ordinary programs unless it says so: Windows
+            // drops their WM_COPYDATA (measured 12-06: access denied), and with it every tray icon and app bar
+            // call they make, which Explorer then never gets either; only programs run as administrator got
+            // through. What's read from the data is checked against its length (Note, IconRect).
+            foreach (uint m in (uint[])[WM_COPYDATA, WM_COMMAND])
+                if (!ChangeWindowMessageFilterEx(window, m, 1 /* MSGFLT_ALLOW */, 0))
+                    Core.Log.Write($"tray host: messages 0x{m:X} from ordinary programs not allowed ({Marshal.GetLastPInvokeError()})");
             Remembered();
             KeepInFront();
             startedAt = Environment.TickCount64;
@@ -413,8 +432,20 @@ public static unsafe class TrayHost
             Win32.PostMessageW(tray, msg, wParam, lParam);
             return 0;
         }
+        long start = Environment.TickCount64;
         SendMessageTimeoutW(tray, msg, wParam, lParam, 0x0002 /* SMTO_ABORTIFHUNG */, 5000, out nint result);
+        Slow(start, $"0x{msg:X}");
         return result;
+    }
+
+    /// <summary>
+    /// The program that called waits all the while Explorer takes to answer; a wait past half a second is
+    /// logged (what a frozen program's menu would be waiting on).
+    /// </summary>
+    static void Slow(long start, string what)
+    {
+        long ms = Environment.TickCount64 - start;
+        if (ms >= 500) Core.Log.Write($"tray host: Explorer took {ms} ms to answer {what}");
     }
 
     /// <summary>The same Shell_NotifyIcon call as another one (add → change), sent on to Explorer.</summary>
@@ -428,7 +459,9 @@ public static unsafe class TrayHost
         fixed (byte* p = copy)
         {
             var cds = new COPYDATASTRUCT { dwData = data->dwData, cbData = data->cbData, lpData = (nint)p };
+            long start = Environment.TickCount64;
             SendMessageTimeoutW(tray, WM_COPYDATA, wParam, (nint)(&cds), 0x0002 /* SMTO_ABORTIFHUNG */, 5000, out nint result);
+            Slow(start, "an icon added again");
             return result;
         }
     }
@@ -502,12 +535,37 @@ public static unsafe class TrayHost
         if (Win32.FindWindowW(TrayClass, null) != window)
         {
             Win32.SetWindowPos(window, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE);
-            if (lastAnnounce != 0 && Environment.TickCount64 - lastAnnounce > 60_000) Announce();
+            askOwed = true;
+        }
+        // Asked again, every program takes its tray icon away and adds it anew, and a menu of its that is
+        // open then can stop answering (seen 12-06: Steam's tray menu froze; the ask had gone out 2 s
+        // after it opened). So the ask waits until no menu or flyout is up and no icon was pressed lately.
+        if (askOwed && lastAnnounce != 0 && Environment.TickCount64 - lastAnnounce > 60_000 && !MenuBusy())
+        {
+            askOwed = false;
+            Core.Log.Write("tray host: Explorer's taskbar had got in front: asking programs for their icons again");
+            Announce();
         }
         nint tray = ExplorerTray();
         if (tray != 0 && Win32.GetWindowRect(tray, out var r) && Win32.GetWindowRect(window, out var mine)
             && (r.Left, r.Top, r.Right, r.Bottom) != (mine.Left, mine.Top, mine.Right, mine.Bottom))
             Win32.SetWindowPos(window, 0, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE);
+    }
+
+    static bool askOwed;
+
+    /// <summary>
+    /// A tray icon was pressed in the last 30 seconds, a Windows menu is open, or a menu-like popup of
+    /// another program has the keyboard: not the moment to make programs redo their tray icons.
+    /// </summary>
+    static bool MenuBusy()
+    {
+        if (pressed is { } p && Environment.TickCount64 - p.At < 30_000) return true;
+        if (OtherMenuOpen()) return true;
+        nint fg = Win32.GetForegroundWindow();
+        Win32.GetWindowThreadProcessId(fg, out uint pid);
+        return fg != 0 && pid != (uint)Environment.ProcessId && PopupLike(fg)
+            && (Win32.GetWindowLongPtrW(fg, -20 /* GWL_EXSTYLE */) & (Win32.WS_EX_TOPMOST | Win32.WS_EX_TOOLWINDOW)) != 0;
     }
 
     /// <summary>"The taskbar was (re)created": every program adds its tray icons again.</summary>
@@ -707,6 +765,7 @@ public static unsafe class TrayHost
         public nint lpData;
     }
 
+    [DllImport("user32.dll", SetLastError = true)] static extern bool ChangeWindowMessageFilterEx(nint hwnd, uint msg, uint action, nint filterStatus);
     [DllImport("user32.dll")] static extern nint GetShellWindow();
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(uint pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern uint RegisterWindowMessageW(string name);

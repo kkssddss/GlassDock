@@ -37,10 +37,39 @@ public sealed class TopBar : ShellPart
 
     // Only on its own: when it's set to live in the Dock, the Dock shows the time instead.
     public override bool Visible => !Ctx.StatusInDock;
-    // The window goes wherever the block is.
-    public override Box Bounds => Block.Inflate(16 * S);
-    // Only the block takes clicks (and is drawn); with room for its soft shadow.
-    public override IEnumerable<Box> HitAreas => [Block.Inflate(12 * S)];
+    // The window goes wherever the block is (and the card of programs using too much, when it shows).
+    public override Box Bounds
+    {
+        get
+        {
+            var b = Block.Inflate(16 * S);
+            if (AlertCard is not { } card) return b;
+            var a = card.Inflate(16 * S);
+            float x = MathF.Min(b.X, a.X), y = MathF.Min(b.Y, a.Y);
+            return new Box(x, y, MathF.Max(b.Right, a.Right) - x, MathF.Max(b.Bottom, a.Bottom) - y);
+        }
+    }
+    // Only the block takes clicks (and is drawn); with room for its soft shadow. The card takes the pointer, which sends it away.
+    public override IEnumerable<Box> HitAreas => AlertCard is { } card ? [Block.Inflate(12 * S), card.Inflate(2 * S)] : [Block.Inflate(12 * S)];
+
+    UsageAlert? usage;
+    UsageAlert Usage => usage ??= new UsageAlert(Ctx);
+
+    /// <summary>Programs using too much: a card by the CPU / GPU figures, on the side the panels open to (see <see cref="UsageAlert"/>).</summary>
+    Box? AlertCard
+    {
+        get
+        {
+            if (Ctx.StatusInDock || !Stats || pressed || Ctx.OpenPanel is not null || Ctx.MenuOpen()) return null;   // in the Dock, the Dock shows it
+            var list = Usage.Current;
+            if (list.Count == 0) return null;
+            var stats = ItemBox(Item.Stats);
+            var size = Usage.Size(list);
+            float x = Math.Clamp(stats.CenterX - size.X / 2, 8 * S, Ctx.Width - size.X - 8 * S);
+            float y = OpensUp(Ctx) ? Block.Y - 10 * S - size.Y : Block.Bottom + 10 * S;
+            return new Box(x, y, size.X, size.Y);
+        }
+    }
 
     float Pad => 6 * S;
     float ItemH => 26 * S;
@@ -128,6 +157,7 @@ public sealed class TopBar : ShellPart
         };
         var b = Block;
         shapes.Add(GlassShape.Create(b.X, b.Y, b.W, b.H, b.H / 2, style));
+        if (AlertCard is { } card) Usage.CollectGlass(shapes, card);
     }
 
     public override void Draw(Canvas c)
@@ -148,7 +178,9 @@ public sealed class TopBar : ShellPart
         if (stats.W > 0)
         {
             Glyphs.Chip(c, stats.X + 16 * S, stats.CenterY, 14 * S, S, Ink.Secondary);
-            c.Text(StatsText, stats.X + 30 * S, stats.Y, stats.W - 30 * S, stats.H, 12 * S, Ink.Primary, FontWeight.SemiBold);
+            // Orange while a program uses too much, also after its card was sent away.
+            var ink = Ctx.Stats.Programs.High.Count == 0 ? Ink.Primary : c.DarkInk ? new Color4(0.78f, 0.33f, 0f, 1) : Ink.Orange;
+            c.Text(StatsText, stats.X + 30 * S, stats.Y, stats.W - 30 * S, stats.H, 12 * S, ink, FontWeight.SemiBold);
         }
 
         float x = stats.X;
@@ -167,6 +199,7 @@ public sealed class TopBar : ShellPart
         var cc = ItemBox(Item.ControlCenter);
         Glyphs.ControlCenter(c, cc.CenterX, cc.CenterY, 18 * S, S);
         c.DarkInk = false;
+        if (AlertCard is { } card) Usage.Draw(c, card, Usage.Current, Ink.IsLight(GlassBrightness(card)));
     }
 
     public override void OnPointerMove(Vector2 p)
@@ -184,6 +217,7 @@ public sealed class TopBar : ShellPart
             }
             return;
         }
+        if (AlertCard is { } card && card.Inflate(2 * S).Contains(p)) { Usage.Dismiss(); Dirty = true; }
         var h = HitTest(p);
         if (h != hover) { hover = h; Dirty = true; }
     }

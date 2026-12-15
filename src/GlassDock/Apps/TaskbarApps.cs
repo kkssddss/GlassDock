@@ -16,6 +16,8 @@ public sealed class DockApp(string path, string name, bool pinned)
     /// <summary>The pinned .lnk, if any (used to launch exactly what the taskbar launches).</summary>
     public string? Shortcut { get; init; }
     public bool Running => Windows.Count > 0;
+    /// <summary>No taskbar window, but its tray icon is up: closed or minimized to the tray (WeChat, Steam).</summary>
+    public bool InTray { get; set; }
     public bool Active { get; set; }
     public List<nint> Windows { get; } = new();
     public DateTime Started { get; set; } = DateTime.MaxValue;
@@ -27,6 +29,9 @@ public sealed class DockApp(string path, string name, bool pinned)
 /// </summary>
 public static class TaskbarApps
 {
+    /// <summary>The programs (full paths) with a tray icon up, as of the last <see cref="Read"/>.</summary>
+    public static IReadOnlySet<string> TrayPrograms { get; private set; } = new HashSet<string>();
+
     static string PinnedFolder => Environment.ExpandEnvironmentVariables(
         @"%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
 
@@ -52,8 +57,15 @@ public static class TaskbarApps
             if (started < app.Started) app.Started = started;
         }
 
-        // Processes with no window left are forgotten (their ids get reused).
-        var seen = windows.Select(w => w.pid).ToHashSet();
+        // Running with only a tray icon (closed or minimized to the tray) still counts as running on the Dock, a dot
+        // under it as on macOS (the taskbar shows no button for it either).
+        var tray = GlassDock.Apps.TrayHost.LivePids() ?? [];
+        var inTray = tray.Select(p => Known(p).exe).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        TrayPrograms = inTray;
+        foreach (var app in apps) app.InTray = app.Windows.Count == 0 && inTray.Contains(app.Path);
+
+        // Processes with no window or tray icon left are forgotten (their ids get reused).
+        var seen = windows.Select(w => w.pid).Concat(tray).ToHashSet();
         lock (processes)
             foreach (var gone in processes.Keys.Where(p => !seen.Contains(p)).ToList()) processes.Remove(gone);
 
@@ -146,14 +158,7 @@ public static class TaskbarApps
         uint self = (uint)Environment.ProcessId;
         EnumWindows((hwnd, _) =>
         {
-            if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != 0)
-                return true;
-            long ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            if ((ex & WS_EX_TOOLWINDOW) != 0 && (ex & WS_EX_APPWINDOW) == 0)
-                return true;
-            if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, 4) == 0 && cloaked != 0)
-                return true;
-            if (GetWindowTextLengthW(hwnd) == 0)
+            if (!WindowOps.IsAppWindow(hwnd, requireVisible: true))   // the taskbar's own rule
                 return true;
             var cls = new StringBuilder(64);
             GetClassNameW(hwnd, cls, cls.Capacity);
@@ -226,20 +231,13 @@ public static class TaskbarApps
 
     // ---- interop ----
 
-    const int GW_OWNER = 4, GWL_EXSTYLE = -20, DWMWA_CLOAKED = 14;
-    const long WS_EX_TOOLWINDOW = 0x80, WS_EX_APPWINDOW = 0x40000;
     const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 
     delegate bool EnumWindowsProc(nint hwnd, nint lParam);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc proc, nint lParam);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
-    [DllImport("user32.dll")] static extern nint GetWindow(nint hwnd, int cmd);
-    [DllImport("user32.dll")] static extern long GetWindowLongPtrW(nint hwnd, int index);
-    [DllImport("user32.dll")] static extern int GetWindowTextLengthW(nint hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(nint hwnd, StringBuilder name, int max);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
-    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(nint hwnd, int attr, out int value, int size);
     [DllImport("kernel32.dll")] static extern nint OpenProcess(uint access, bool inherit, uint pid);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(nint process, int flags, StringBuilder name, ref int size);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(nint handle);

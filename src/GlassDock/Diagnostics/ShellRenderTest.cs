@@ -72,7 +72,6 @@ public static unsafe class ShellRenderTest
     [
         new("Calculator", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
         new("Camera", "Microsoft.WindowsCamera_8wekyb3d8bbwe!App"),
-        new("File Explorer", "Microsoft.Windows.Explorer"),
         new("Game Bar", "Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App"),
         new("Get Help", "Microsoft.GetHelp_8wekyb3d8bbwe!App"),
         new("Microsoft Edge", "MSEdge"),
@@ -128,13 +127,17 @@ public static unsafe class ShellRenderTest
             };
             ctx.Origin = (info.Monitor.Left, info.Monitor.Top);
             ctx.Backdrop.Update(deep, w, h);
-            // Dock looks, in memory only: "dock-aquarium", "dock-ice" (a band round the Dock), "dock-ice-slab" (a slab
+            // Dock looks, in memory only: "dock-ice" (a band round the Dock), "dock-ice-slab" (a slab
             // under the icons), "dock-shelf", optionally ":animals:action", e.g. "dock-ice-slab:all:pose-mix"
             // (each animal held in a different moment of slipping), then optionally a run of real frames 20 a
             // second apart, everything moving (":frames40").
             int liveFrames = 0, ticksPerFrame = 1;   // ":frames40:x4": four ticks (0.2 s) between pictures
+            float tickTime = 0.05f;   // ":hz60" anywhere after the look: a tick is 1/60 s (frames for a smooth moving picture)
+            int cropBottom = 0;       // ":crop440": only the bottom 440 rows of each picture are saved (smaller, faster)
             // ":demo" at the end: pictures to show other people, with nobody's own things in them: the Dock's
             // settings at their defaults, none of the user's own icons, and apps every Windows 11 PC has.
+            // ":fresh" at the very end: the settings of a first start, the defaults, in memory only.
+            if (panel?.EndsWith(":fresh") == true) { panel = panel[..^":fresh".Length]; store.UseFresh(); }
             bool demo = panel?.EndsWith(":demo") == true;
             if (demo)
             {
@@ -157,13 +160,13 @@ public static unsafe class ShellRenderTest
                 (":soft", () => store.Config.Dock.Style = "soft"),
             })
                 if (panel?.EndsWith(tag) == true) { panel = panel[..^tag.Length]; set(); }
+            store.Config.Dock.AutoHide = false;   // pictures show the Dock in its place (dock-fall- / dock-rise- move it themselves)
             if (panel?.StartsWith("dock-") == true)
             {
                 var look = panel.Split(':');
                 store.Config.Dock.Style = look[0] switch
                 {
                     "dock-ice" or "dock-ice-slab" => "ice",
-                    "dock-aquarium" => "aquarium",
                     "dock-soft" => "soft",
                     "dock-line" or "dock-shelf" => "line",
                     "dock-glass" => "glass",
@@ -174,6 +177,19 @@ public static unsafe class ShellRenderTest
                 if (look.Length > 2) store.Config.Dock.CritterAction = look[2];
                 if (look.Length > 3 && look[3].StartsWith("frames") && int.TryParse(look[3][6..], out int m)) liveFrames = m;
                 if (look.Length > 4 && look[4].StartsWith('x') && int.TryParse(look[4][1..], out int x)) ticksPerFrame = Math.Max(1, x);
+                foreach (var token in look.Skip(1))
+                {
+                    if (token.StartsWith("hz") && int.TryParse(token[2..], out int hz) && hz > 0) tickTime = 1f / hz;
+                    if (token.StartsWith("crop") && int.TryParse(token[4..], out int rows) && rows > 0) cropBottom = Math.Min(rows, h);
+                }
+            }
+            // "cc-more:frames8": Control Center opening More (or "cc-pickopen" its speakers' list), a picture every 50 ms.
+            if (panel?.StartsWith("cc") == true && panel.Split(':') is [var ccName, var ccFrames] && ccFrames.StartsWith("frames") && int.TryParse(ccFrames[6..], out int ccn))
+            {
+                panel = ccName;
+                liveFrames = ccn;
+                tickTime = 1f / 60;
+                ticksPerFrame = 3;
             }
             ctx.Display = new DisplayControl(monitor, info.Device);
             ctx.WinDisplay = new WindowsDisplay(info.Device);
@@ -191,8 +207,19 @@ public static unsafe class ShellRenderTest
             ctx.ActiveTitle = ctx.Apps.FirstOrDefault(a => a.Active)?.Name ?? Strings.Desktop;
             ctx.Cursor = new Vector2(w * 0.3f, -200);
 
-            if (demo) ctx.DesktopGroups.LoadItems(DemoDesktop(), store.Config.Desktop.Groups);   // not the user's own files
-            else ctx.DesktopGroups.LoadNow(store.Config.Desktop.Groups);
+            // "edge-<side>-<state>": the desktop's folders as tabs on that edge (left, right, top, bottom), in a
+            // state EdgeFolders.Preview knows (rest, pill, fan, open, deep, new, name, hover, menu), e.g. "edge-left-deep".
+            string edgeState = "rest";
+            if (panel?.StartsWith("edge") == true)
+            {
+                store.Config.Desktop.Enabled = true;
+                store.Config.Desktop.Place = "edge";
+                foreach (var token in panel.Split('-').Skip(1))
+                    if (token is "left" or "right" or "top" or "bottom") store.Config.Desktop.Edge = token;
+                    else edgeState = token;
+            }
+            if (demo) ctx.DesktopGroups.LoadItems(DemoDesktop(), store.Config.Desktop);   // not the user's own files
+            else ctx.DesktopGroups.LoadNow(store.Config.Desktop);
             if (panel == "dock-launch")
             {
                 // A one-click launcher of the first two taskbar apps, in memory only.
@@ -202,16 +229,16 @@ public static unsafe class ShellRenderTest
             SoftUI.Use(store.Config.Dock);
             var bar = new TopBar(ctx) { Strip = new Box(0, 0, w, TopBar.Height(s)) };
             var dock = new Dock(ctx);
-            var tank = new Tank(ctx, dock);
-            ctx.SceneLight = tank.LightAt;
-            var parts = new List<ShellPart> { bar, tank, dock, new IceScene(ctx, dock) };   // the ice and its animals have a window of their own, over the Dock
-            if (panel == "dock-folders")
+            ctx.DockReserved = dock.ReservedHeight;   // as the shell does: what keeps clear of the Dock
+            var parts = new List<ShellPart> { dock, new IceScene(ctx, dock) };   // the ice and its animals have a window of their own, over the Dock
+            if (bar.Visible) parts.Insert(0, bar);   // not with the status in the Dock, as on the screen
+            if (panel is "dock-folders" or "dock-folders-last")
             {
-                // A desktop folder opened from the Dock, with its first folder open too.
+                // A desktop folder opened from the Dock, with its first folder open too ("-last": the last group).
                 var popup = new FolderPopup(ctx);
                 dock.Folders = popup;
                 dock.Refresh();
-                dock.PreviewFolders();
+                dock.PreviewFolders(last: panel == "dock-folders-last");
                 parts.Add(popup);
             }
             using var media = new MediaSession();
@@ -225,20 +252,21 @@ public static unsafe class ShellRenderTest
             ShellPart? open = panel switch
             {
                 "time" => new ClockPanel(ctx),
-                "cc" or "cc-monitor" or "cc-windows" or "cc-nvidia" => new ControlCenter(ctx),
+                "cc" or "cc-monitor" or "cc-windows" or "cc-nvidia" or "cc-pick" or "cc-tip" or "cc-more" or "cc-pickopen" => new ControlCenter(ctx),
                 "sys" => new SystemPanel(ctx),
                 "apps" or "apps-pick" => new Launchpad(ctx),
                 "tasks" => new TaskOverview(ctx),
                 "settings" or "settings-dock" or "settings-bar" or "settings-docklook" or "settings-desktop" or "settings-general" => new SettingsWindow(ctx),
                 "tray" => new TrayPopup(ctx, dock),
-                "desktop" => new DesktopFolders(ctx),
+                _ when panel?.StartsWith("edge") == true => new EdgeFolders(ctx),
                 "dock-quick" => new DockQuick(ctx, dock),
                 _ => null,
             };
-            ctx.OpenPanel = panel?.StartsWith("settings") == true ? null : panel?.StartsWith("cc") == true ? "cc" : panel == "apps-pick" ? "apps" : panel;
+            ctx.OpenPanel = panel?.StartsWith("settings") == true || panel == "dock-usage" ? null : panel?.StartsWith("cc") == true ? "cc" : panel == "apps-pick" ? "apps" : panel;
             if (open is PanelPart p) p.Open();
             if (open is TrayPopup tp) tp.Open();
-            if (open is ControlCenter ccp && panel != "cc") ccp.ShowTab(panel == "cc-monitor" ? 0 : panel == "cc-windows" ? 1 : 2);
+            if (open is ControlCenter ccp && panel is "cc-monitor" or "cc-windows" or "cc-nvidia") ccp.ShowTab(panel == "cc-monitor" ? 0 : panel == "cc-windows" ? 1 : 2);
+            if (open is ControlCenter ccs && panel is "cc-pick" or "cc-tip") ccs.Preview(panel[3..]);
             if (open is Launchpad lpp && panel == "apps-pick")   // picking, with the first two taskbar apps ticked
                 lpp.StartPicking(ctx.Apps.Take(2).Select(a => a.Path), _ => { });
             if (open is Launchpad lp) lp.Open();
@@ -265,8 +293,19 @@ public static unsafe class ShellRenderTest
                 parts.Add(cm);
             }
             if (open is SettingsWindow sw) { sw.Open(); if (panel == "settings-dock") sw.ShowSection(SettingsWindow.Page.Dock); if (panel == "settings-bar") sw.ShowSection(SettingsWindow.Page.Time); if (panel == "settings-docklook") sw.ShowSection(SettingsWindow.Page.Dock); if (panel == "settings-desktop") sw.ShowSection(SettingsWindow.Page.Desktop); if (panel == "settings-general") sw.ShowSection(SettingsWindow.Page.General); }
-            if (open is DesktopFolders df) df.Preview();
-            if (open is not null) parts.Insert(open is Launchpad or TaskOverview or DesktopFolders ? 0 : parts.Count, open);
+            if (open is EdgeFolders ef)
+            {
+                ef.Preview(edgeState);
+                if (edgeState == "menu" && ef.PreviewCell is { } cell)
+                {
+                    var cm = new ContextMenu(ctx);
+                    ctx.ShowAppMenu = items => cm.Open(items, cell, 0);
+                    ef.OnRightClick(cell);
+                    for (int k = 0; k < 8; k++) cm.OnKey(0x28);
+                    parts.Add(cm);
+                }
+            }
+            if (open is not null) parts.Insert(open is Launchpad or TaskOverview or EdgeFolders ? 0 : parts.Count, open);
 
             // Let data, icons and animations settle (weather and icons load in the background).
             var until = DateTime.Now.AddSeconds(panel == "time" ? 8 : 5);
@@ -293,7 +332,20 @@ public static unsafe class ShellRenderTest
             icons.Pump();
             if (panel == "dock-alert" && ctx.Apps.FirstOrDefault(a => a.Windows.Count > 0 && !a.Active) is { } asking)
                 dock.Alert(asking.Windows[0]);   // as if it had flashed for attention
+            if (panel == "dock-usage")   // the card of programs using too much, as if two did
+                ctx.Stats.Programs.Pretend([new("chrome.exe", "Google Chrome", 42, null), new("game.exe", "A game", 33, 71)]);
             foreach (var part in parts) for (int i = 0; i < 40; i++) part.Tick(0.05f);
+            if (open is ControlCenter cca && panel is "cc-more" or "cc-pickopen") cca.Preview(panel == "cc-more" ? "more" : "pick");   // then the frames show it opening
+            // "dock-fall-150": the hiding Dock 150 ms into its fall; "dock-rise-120": 120 ms after the pointer touched the
+            // bottom edge under its middle. ":<animal>:<action>:frames<n>" after it: n more frames 50 ms apart.
+            string head = panel?.Split(':')[0] ?? "";
+            if (head.StartsWith("dock-fall-") && int.TryParse(head[10..], out int fallMs)) log.AppendLine($"dock fall: all still at {dock.PreviewFall(fallMs / 1000f):0.000} s (-1: still moving)");
+            if (head.StartsWith("dock-peek-") && int.TryParse(head[10..], out int peekMs)) dock.PreviewPeek(peekMs / 1000f);
+            if (head.StartsWith("dock-rise-") && int.TryParse(head[10..], out int riseMs))
+            {
+                ctx.Cursor = new Vector2(w / 2f, h - 1);
+                dock.PreviewRise(riseMs / 1000f, w / 2f);
+            }
 
             foreach (var a in ctx.Apps)
                 log.AppendLine($"app: {a.Name} | pinned {a.Pinned} running {a.Running} active {a.Active}");
@@ -309,7 +361,7 @@ public static unsafe class ShellRenderTest
             int frames = liveFrames;
             for (int frame = 0; frame <= frames; frame++)
             {
-                if (liveFrames > 0 && frame > 0) for (int t = 0; t < ticksPerFrame; t++) foreach (var part in parts) part.Tick(0.05f);
+                if (liveFrames > 0 && frame > 0) for (int t = 0; t < ticksPerFrame; t++) foreach (var part in parts) part.Tick(tickTime);
                 if (frame > 0) gpu.Context.CopyResource(target.Texture, backdrop.Texture);
                 foreach (var part in parts)
                 {
@@ -325,7 +377,9 @@ public static unsafe class ShellRenderTest
                     Widgets.Soft = false;
                     canvas.End();
                 }
-                ImageFile.SavePng(frames > 0 ? Path.ChangeExtension(outputPath, null) + $"-{frame:00}.png" : outputPath, TextureIO.Download(gpu, target));
+                var picture = TextureIO.Download(gpu, target);
+                if (cropBottom > 0) picture = new Pixels(picture.Width, cropBottom, picture.Data[((h - cropBottom) * picture.Stride)..]);
+                ImageFile.SavePng(frames > 0 ? Path.ChangeExtension(outputPath, null) + $"-{frame:000}.png" : outputPath, picture);
             }
             ctx.Display.Dispose();
             log.AppendLine("ok");
