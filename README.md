@@ -1,11 +1,10 @@
 # GlassDock
 
 A macOS-style desktop shell for Windows 11, rendered in a liquid glass material:
-a Dock that takes the taskbar's place, a small status block at the top right with
-Control Center, a Launchpad, a Mission Control-style task view, and the desktop's
-files tidied into folders.
+a Dock that takes the taskbar's place, a Control Center, a Launchpad, a Mission
+Control-style task view, and the desktop's files on cards at the screen's edge.
 
-![The Dock in its ice style](docs/images/dock-ice.gif)
+![The desktop with the Dock](docs/images/desktop.webp)
 
 > Status: preview. Everything below works, but it is young; expect rough edges.
 
@@ -22,21 +21,29 @@ You need Windows 11 (64-bit). There is nothing to install.
    - The taskbar and desktop icons come back at once.
    - They also come back if GlassDock closes unexpectedly.
 5. **Start with Windows** (optional): turn it on in Settings (right-click the Dock).
-6. **Language**: English by default. Builds with a language pack add Settings > System > Language.
+6. **Language**: English. Builds with a language pack ask at the first start, and add Settings > General > Language.
 
 ## Screenshots
 
-Rendered offscreen with built-in Windows apps and plain names (no personal data).
+Rendered offscreen with built-in Windows apps and plain names (no personal data). The backdrop is
+[The 6th Station](https://dribbble.com/shots/17045694-The-6th-Station-Spirited-Away) by Louis Coyle; it isn't part
+of GlassDock or covered by its license.
 
-![The desktop with the Dock](docs/images/desktop.webp)
+The desktop's files on cards at the screen's edge, folders opening level by level:
 
-| Launchpad | Control Center |
+![Cards at the edge of the screen](docs/images/cards.webp)
+
+| A file's menu | Control Center |
 |---|---|
-| ![Launchpad](docs/images/launchpad.webp) | ![Control Center](docs/images/control-center.webp) |
+| ![A file's menu](docs/images/file-menu.webp) | ![Control Center](docs/images/control-center.webp) |
 
-| Settings | The aquarium style |
-|---|---|
-| ![Settings](docs/images/settings.webp) | ![The aquarium style](docs/images/aquarium.webp) |
+![Launchpad](docs/images/launchpad.webp)
+
+![Settings](docs/images/settings.webp)
+
+The ice style, with its animals:
+
+![The Dock in its ice style](docs/images/dock-ice.webp)
 
 The soft style (Neumorphism): the apps in one long bar, and the panels and Settings soft too.
 
@@ -63,14 +70,14 @@ The soft style (Neumorphism): the apps in one long bar, and the panels and Setti
   - Right-click shows the app's jump list: its tasks (Chrome's *New window*, for example)
     and its recent files and folders. These are read from Windows' own lists only when
     the menu opens.
-- **Tray**: the notification-area programs come out of a chevron onto a glass sheet.
-  - Click or right-click one, as on the taskbar.
+  - A dot marks what is running, a program with only a tray icon too.
+- **Switches to apps running as administrator** (many games), and minimizes and closes them, without being
+  an administrator itself. If Windows still refuses, Settings > General > Run as administrator does it.
+- **Hides itself** (optional): its icons drop off the bottom of the screen once the pointer leaves, and come back
+  when it touches the edge. An app with news pokes its icon out.
+- **Tray**: the notification-area programs come out of a chevron onto a glass sheet, the same ones as in Windows' own.
+  - Click, double-click or right-click one, as on the taskbar.
   - Drag them to reorder them, or drag one onto the Dock to keep it there.
-- **Desktop folders**: the desktop's files, sorted by type into a few folders. They live
-  in the Dock, or on the desktop like Fences. Rest the pointer on a folder and it opens
-  as a tree, closing again once the pointer leaves; click it to keep it open.
-  - Drag a file or folder out of the tree onto the desktop, a folder or an app, as from Explorer.
-  - Drag the folders along the Dock to reorder them.
 - **Placement**: drag the Dock anywhere and set its width and height.
 - **Dock controls icon**: a small panel with the style, icon size, magnification and height,
   and a link to the rest of the Dock's settings.
@@ -84,21 +91,32 @@ The soft style (Neumorphism): the apps in one long bar, and the panels and Setti
   - **Soft**: Neumorphism. A pale blue-white slab (or light grey, or dark) with the apps in one
     long bar raised softly out of it (or each on a button of its own); the panels and the Settings
     window turn soft too. Its tone, whiteness, see-through, depth and roundness can be set.
-  - **Aquarium**: a fish tank behind the Dock, with adjustable height.
 
-### Top right
+### The desktop's files
 
-- **Status**: CPU / GPU, the time, the battery on a laptop, microphone / camera dots,
-  and the Control Center switch. Rest the pointer on the time for the date, the weather
-  and another city's time.
-- **Clock panel**: weather and air quality ([Open-Meteo](https://open-meteo.com)), and a world clock.
-- **Control Center**:
+- **Cards at a screen edge** (left, right, top or bottom), one for each kind of file: apps, folders, documents,
+  pictures, media, archives, other. Touch a card and it slides out; nothing on disk is moved.
+- **Folders open level by level** beside it, three at most by default.
+- **The usual file menu**: open with, cut, copy, paste, delete (to the Recycle Bin), rename, create shortcut, properties,
+  and Windows' own full menu under *Show more options*. Right-click a card's empty part for a new folder or file.
+- **Cards of your own**: the + makes one; drop files on it. Right-click its tab to rename, recolor or remove it.
+- **A new file shows itself**: its card peeks out for a few seconds with a red dot.
+- Drag files out onto the desktop, a folder or an app, as from Explorer.
+
+### Status and Control Center
+
+In the Dock by default, or a block of their own anywhere on the screen.
+
+- **Status**: CPU / GPU, the time, the battery on a laptop, microphone / camera dots, and the Control Center switch.
+- **Clock panel**: the date and the month, weather and air quality ([Open-Meteo](https://open-meteo.com)), and a world clock.
+- **Control Center**: hover over anything in it to see what it does.
   - Speaker and microphone volume, mute and device.
   - Monitor brightness over DDC/CI.
   - Screen color: a warm white like True Tone, and Night Shift.
-  - Color controls on NVIDIA GPUs.
+  - More: the monitor's own settings, HDR, and the GPU's colors (NVIDIA; AMD too, not yet tried on a real one).
   - A power button: lock, sleep, sign out, restart, shut down.
-- **System panel**: CPU per core, GPU usage / temperature / VRAM, memory, network, disk.
+- **System panel**: CPU per core, GPU usage / temperature / VRAM, memory, network, disk, the programs using the most,
+  and a Task Manager button. A small card warns when a program uses far too much.
 
 ### More
 
@@ -138,9 +156,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Release   # release build ->
 
 Builds run at idle CPU priority so they don't disturb a game in the foreground.
 
-The animals on the ice and the fish tank are drawn by code. Pictures put in
-`src/GlassDock/Sprites` or `src/GlassDock/Textures` are ignored by git and only
-built into your own copy.
+The animals on the ice are drawn by code. Pictures put in `src/GlassDock/Sprites`
+are ignored by git and only built into your own copy.
 
 Render the shell offscreen, with nothing personal in it (the animation above was made this way):
 
