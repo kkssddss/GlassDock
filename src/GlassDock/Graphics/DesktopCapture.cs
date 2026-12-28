@@ -2,6 +2,7 @@ using SharpGen.Runtime;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
 using Vortice.Mathematics;
+using GlassDock.Core;
 
 namespace GlassDock.Graphics;
 
@@ -15,6 +16,8 @@ public sealed class DesktopCapture : IDisposable
     readonly Gpu gpu;
     readonly IDXGIOutput1 output;
     IDXGIOutputDuplication? duplication;
+    long retryAt;    // Environment.TickCount64
+    bool refused;
 
     /// <summary>Monitor bounds in virtual-screen pixels.</summary>
     public Int4 Bounds { get; }
@@ -45,10 +48,28 @@ public sealed class DesktopCapture : IDisposable
     /// <summary>Waits for this monitor's next refresh (the host's loop, between an animal's pictures).</summary>
     public void WaitForVBlank() => output.WaitForVBlank();
 
-    void Start()
+    /// <summary>
+    /// Starts reading the screen. Windows refuses while the sign-in screen, the lock screen or a UAC question is up
+    /// (started right at sign-in, GlassDock used to quit over it): the glass keeps the picture it has, and this is
+    /// tried again every half second.
+    /// </summary>
+    bool Start()
     {
+        long now = Environment.TickCount64;
+        if (now < retryAt) return false;
         duplication?.Dispose();
-        duplication = output.DuplicateOutput(gpu.Device);
+        duplication = null;
+        try { duplication = output.DuplicateOutput(gpu.Device); }
+        catch (SharpGenException e)
+        {
+            retryAt = now + 500;
+            if (!refused) Log.Write($"screen behind the glass: Windows refuses for now (0x{e.HResult:X8}), trying again");
+            refused = true;
+            return false;
+        }
+        if (refused) Log.Write("screen behind the glass: there again");
+        refused = false;
+        return true;
     }
 
     /// <summary>
@@ -57,15 +78,15 @@ public sealed class DesktopCapture : IDisposable
     /// </summary>
     public bool TryCopy(RenderTexture dst, int x, int y, uint timeoutMs)
     {
-        if (duplication is null)
-            Start();
+        if (duplication is null && !Start())
+            return false;
 
         Result hr = duplication!.AcquireNextFrame(timeoutMs, out OutduplFrameInfo info, out IDXGIResource? resource);
         if (hr == Vortice.DXGI.ResultCode.WaitTimeout)
             return false;
-        if (hr == Vortice.DXGI.ResultCode.AccessLost)
+        if (hr.Failure && hr != Vortice.DXGI.ResultCode.DeviceRemoved && hr != Vortice.DXGI.ResultCode.DeviceReset)
         {
-            // Mode change, secure desktop (UAC), full-screen exclusive app...: start over.
+            // Access lost: mode change, secure desktop (UAC), full-screen exclusive app...: start over.
             duplication.Dispose();
             duplication = null;
             return false;

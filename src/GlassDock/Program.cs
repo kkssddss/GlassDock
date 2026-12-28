@@ -115,7 +115,7 @@ static class Program
 
         // Anything else that looks like a switch is a mistake (e.g. an older build given a newer test flag):
         // never fall through to starting the shell, which would take over the screen.
-        if (args.Any(a => a.StartsWith("--", StringComparison.Ordinal) && a is not ("--wait" or "--admin" or "--replace" or "--no-elevate")))   // --no-elevate: from older builds
+        if (args.Any(a => a.StartsWith("--", StringComparison.Ordinal) && a is not ("--wait" or "--admin" or "--replace" or "--no-elevate") && !a.StartsWith(AgainArg, StringComparison.Ordinal)))   // --no-elevate: from older builds
         {
             Log.Write("unknown arguments, not starting: " + string.Join(' ', args));
             return 2;
@@ -174,16 +174,19 @@ static class Program
         try { if (!store.Config.RunAsAdmin && Autostart.Enabled && !Autostart.PointsTo(Environment.ProcessPath!)) Autostart.Enabled = true; }
         catch (Exception e) { Log.Write("autostart: " + e.Message); }
 
+        bool up = false;
         try
         {
             if (store.Config.TrayHost) Apps.TrayHost.Start();
             using var host = new ShellHost(store);
+            up = true;
             return host.Run();
         }
         catch (Exception e)
         {
             Log.Write("fatal: " + e);
             TaskbarHider.Restore();
+            if (!up) StartAgain(args);
             return 1;
         }
         finally
@@ -191,6 +194,26 @@ static class Program
             Apps.TrayHost.Stop();
             try { mutex.ReleaseMutex(); } catch (Exception) { }
         }
+    }
+
+    const string AgainArg = "--again=";
+
+    /// <summary>
+    /// The shell couldn't start: at sign-in something it needs may not be ready yet (a screen, the graphics card).
+    /// Another try in a new process a few seconds later, five at most, so signing in doesn't end without a Dock.
+    /// </summary>
+    static void StartAgain(string[] args)
+    {
+        string? last = args.FirstOrDefault(a => a.StartsWith(AgainArg, StringComparison.Ordinal));
+        int tries = last is not null && int.TryParse(last.AsSpan(AgainArg.Length), out int n) ? n : 0;
+        if (tries >= 5) { Log.Write("start: not after five more tries either; giving up"); return; }
+        Thread.Sleep(3000);
+        try
+        {
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--wait {AgainArg}{tries + 1}") { UseShellExecute = false })?.Dispose();
+            Log.Write($"start: trying again ({tries + 1} of 5)");
+        }
+        catch (Exception e) { Log.Write("start again: " + e.Message); }
     }
 
     /// <summary>
